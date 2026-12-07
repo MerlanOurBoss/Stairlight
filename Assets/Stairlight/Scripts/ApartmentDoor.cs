@@ -1,0 +1,104 @@
+using System.Collections;
+using UnityEngine;
+
+namespace Stairlight
+{
+    /// <summary>
+    /// A neighbour's door (locked), the player's own door (ends the run), or the neighbour's whose keys the
+    /// player carries (one hiding place). On some levels a bell beside it.
+    /// </summary>
+    public class ApartmentDoor : MonoBehaviour, IInteractable
+    {
+        public bool IsHome { get; private set; }
+        public int Number { get; private set; }
+        /// <summary>The flat the player has keys to.</summary>
+        public bool Keyed { get; set; }
+        /// <summary>Inside the keyed flat is something worse than the stairwell.</summary>
+        public bool Worse { get; set; }
+
+        Transform hinge;
+        AudioSource src;
+        bool rung;
+
+        public void Setup(Transform hingeTransform, bool home, int number)
+        {
+            hinge = hingeTransform;
+            IsHome = home;
+            Number = number;
+            src = Sfx.Make3D(gameObject, 1f, 15f, Bus.World);
+        }
+
+        public void Interact(PlayerController player)
+        {
+            var director = GameDirector.Instance;
+            if (IsHome)
+            {
+                if (director != null) director.OnReachedHome(this);
+                return;
+            }
+            var items = player.GetComponent<Items>();
+            if (Keyed && items != null && items.HasKeys && director != null)
+            {
+                director.OnHide(this);
+                return;
+            }
+            src.pitch = Random.Range(0.95f, 1.05f);
+            src.PlayOneShot(Sfx.DoorLocked, 0.8f);
+            Creature.Heard(Sfx.DoorLocked, 0.8f);
+        }
+
+        /// <summary>The bell: the first ring distracts the creature (the director decides); later ones only click.</summary>
+        public void Ring()
+        {
+            src.pitch = 1f;
+            if (rung || LightButton.GlobalDisabled)
+            {
+                src.PlayOneShot(Sfx.ButtonClick, 0.6f);
+                return;
+            }
+            rung = true;
+            src.PlayOneShot(Sfx.DoorBell, 1f);
+            Creature.Heard(Sfx.DoorBell, 1f);
+            if (GameDirector.Instance != null) GameDirector.Instance.OnDoorbell(this);
+        }
+
+        /// <summary>An angry neighbour: fists on the door from inside and shouting.</summary>
+        public void Shout()
+        {
+            src.pitch = 1f;
+            src.PlayOneShot(Sfx.DoorLocked, 1f);
+            src.PlayOneShot(Sfx.Quarrels[Random.Range(0, Sfx.Quarrels.Length)], 1f);
+            Creature.Heard(Sfx.DoorLocked, 1f);
+        }
+
+        /// <summary>The keys: a jingle, the lock, the door swings in.</summary>
+        public void Unlock()
+        {
+            src.pitch = 1f;
+            src.PlayOneShot(Sfx.Keys, 0.9f);
+            StartCoroutine(Swing(0.45f));
+        }
+
+        public void Open() => StartCoroutine(Swing(0f));
+
+        /// <summary>Shut. Quiet when the player closes it carefully behind them.</summary>
+        public void Slam(float volume = 1f)
+        {
+            StopAllCoroutines();
+            hinge.localRotation = Quaternion.identity;
+            src.pitch = 1f;
+            src.PlayOneShot(Sfx.DoorSlam, volume);
+        }
+
+        IEnumerator Swing(float delay)
+        {
+            if (delay > 0f) yield return new WaitForSeconds(delay);
+            src.PlayOneShot(Sfx.Creaks[0], 0.6f);
+            for (float t = 0f; t < 0.8f; t += Time.deltaTime)
+            {
+                hinge.localRotation = Quaternion.Euler(0f, Mathf.SmoothStep(0f, 70f, t / 0.8f), 0f);
+                yield return null;
+            }
+        }
+    }
+}

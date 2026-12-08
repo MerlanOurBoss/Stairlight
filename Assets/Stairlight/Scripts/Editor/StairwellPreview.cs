@@ -84,15 +84,14 @@ namespace Stairlight
             }
         }
 
+        /// <summary>
+        /// Every preview, also the ones a reopened or closed scene left behind: DontSave objects outlive their
+        /// scene, and an orphan would stand inside the game's stairwell in Play.
+        /// </summary>
         static void Clear()
         {
-            for (int i = 0; i < SceneManager.sceneCount; i++)
-            {
-                var scene = SceneManager.GetSceneAt(i);
-                if (!scene.isLoaded) continue;
-                foreach (var go in scene.GetRootGameObjects())
-                    if (go.name == RootName) Destroy(go);
-            }
+            foreach (var go in Resources.FindObjectsOfTypeAll<GameObject>())
+                if (go != null && go.name == RootName && go.transform.parent == null && !EditorUtility.IsPersistent(go)) Destroy(go);
         }
 
         /// <summary>With the meshes, materials and volume profile built for it: in the editor nothing else frees them.</summary>

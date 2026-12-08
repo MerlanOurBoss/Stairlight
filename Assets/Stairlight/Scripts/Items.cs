@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering.Universal;
@@ -25,6 +26,8 @@ namespace Stairlight
         public bool HasKeys => KeysTo > 0;
         /// <summary>Matches picked up from the panels this attempt.</summary>
         public int Found { get; private set; }
+        /// <summary>Tips this shift.</summary>
+        public int Tenge { get; private set; }
         /// <summary>A flame or the flashlight shows the steps: no stumbling running in the dark.</summary>
         public bool ShowsSteps => MatchLit || PhoneOn;
         /// <summary>The level gave the player anything at all (the HUD line shows only then).</summary>
@@ -35,6 +38,7 @@ namespace Stairlight
         public bool PhoneOn => phoneLeft > 0f;
 
         PlayerController player;
+        List<Order> orders;
         InputAction strike, torch;
         Light flame, beam;
         GameObject match, phone;
@@ -50,7 +54,8 @@ namespace Stairlight
             hadMatches = matches > 0;
             PhoneCharge = PhoneCapacity = Mathf.Max(0f, phoneSeconds);
             KeysTo = keysTo;
-            Carries = matches > 0 || phoneSeconds > 0f || keysTo > 0;
+            orders = s.Orders;
+            Carries = matches > 0 || phoneSeconds > 0f || keysTo > 0 || orders.Count > 0;
 
             src = gameObject.AddComponent<AudioSource>();
             src.playOnAwake = false;
@@ -99,6 +104,8 @@ namespace Stairlight
             phone = p.gameObject;
             phone.SetActive(false);
 
+            if (orders.Count > 0) gameObject.AddComponent<HeldParcel>().Setup(s, player, orders);
+
             strike = new InputAction("Match", InputActionType.Button, "<Keyboard>/f");
             strike.AddBinding("<Gamepad>/buttonWest");
             torch = new InputAction("Flashlight", InputActionType.Button, "<Keyboard>/q");
@@ -116,7 +123,7 @@ namespace Stairlight
         void Update()
         {
             float dt = Time.deltaTime;
-            bool free = player.CanMove && player.enabled;
+            bool free = player.CanMove && player.enabled && !GameMenu.BlocksInput;
             if (free && strike.WasPressedThisFrame()) Strike();
             if (free && torch.WasPressedThisFrame()) Torch(!PhoneOn);
 
@@ -169,14 +176,31 @@ namespace Stairlight
             src.PlayOneShot(Sfx.ButtonClick, 0.3f);
         }
 
-        /// <summary>From a panel. The first one also teaches F: the HUD line shows the key.</summary>
-        public void AddMatches(int count)
+        /// <summary>From a panel (found) or a tip. The first one also teaches F: the HUD line shows the key.</summary>
+        public void AddMatches(int count, bool found = true)
         {
             Matches += count;
-            Found += count;
+            if (found) Found += count;
             hadMatches = Carries = true;
             ChangedAt = Time.time;
         }
+
+        /// <summary>A power bank for a minute, as a tip: seconds of flashlight.</summary>
+        public void AddCharge(float seconds)
+        {
+            if (PhoneCapacity <= 0f) return;
+            PhoneCharge += seconds;
+            ChangedAt = Time.time;
+        }
+
+        public void AddTenge(int tenge)
+        {
+            Tenge += tenge;
+            ChangedAt = Time.time;
+        }
+
+        /// <summary>Shows the HUD line again (a parcel's door is near, an order went).</summary>
+        public void Remind() => ChangedAt = Time.time;
 
         public void UseKeys()
         {
@@ -200,6 +224,9 @@ namespace Stairlight
             if (PhoneCapacity > 0f)
                 parts.Add(PhoneCharge > 0f ? $"Телефон: {Mathf.CeilToInt(PhoneStartPercent * PhoneCharge / PhoneCapacity)}%  [Q]" : "Телефон сел");
             if (KeysTo > 0) parts.Add($"Ключи от кв. {KeysTo}");
+            var pending = orders.Where(o => o.Pending).Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)").ToList();
+            if (pending.Count > 0) parts.Add("Посылки: " + string.Join(", ", pending));
+            if (Tenge > 0) parts.Add($"Чаевые: {Tenge} тг");
             return string.Join("        ", parts);
         }
     }

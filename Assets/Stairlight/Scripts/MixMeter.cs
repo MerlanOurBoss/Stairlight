@@ -27,8 +27,8 @@ namespace Stairlight
 
         void Update()
         {
-            var kb = Keyboard.current;
-            if (kb == null || !kb.f9Key.wasPressedThisFrame) return;
+            var kb = Keyboard.current; // a tuning tool: the editor and Development Builds only
+            if (kb == null || !Debug.isDebugBuild || !kb.f9Key.wasPressedThisFrame) return;
             if (recording) Stop();
             else Begin();
         }

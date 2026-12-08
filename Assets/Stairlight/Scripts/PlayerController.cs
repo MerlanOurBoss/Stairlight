@@ -171,6 +171,7 @@ namespace Stairlight
 
         void Update()
         {
+            if (GameMenu.BlocksInput) return; // the title or the pause has the keys
             float dt = Time.deltaTime;
             HandleCursor();
 
@@ -178,6 +179,8 @@ namespace Stairlight
             Vector2 d = Vector2.zero;
             if (Cursor.lockState == CursorLockMode.Locked) d += look.ReadValue<Vector2>() * MouseSensitivity;
             d += lookPad.ReadValue<Vector2>() * GamepadLookSpeed * dt;
+            d *= Prefs.LookScale;
+            if (Prefs.InvertY) d.y = -d.y;
             yaw += d.x;
             pitch = Mathf.Clamp(pitch - d.y, -85f, 85f);
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
@@ -288,16 +291,11 @@ namespace Stairlight
                            Mathf.Lerp(0.96f, 1.1f, Fear), 0.03f, 1.5f);
         }
 
+        /// <summary>A click back into the window takes the mouse again. Esc is the pause menu's.</summary>
         static void HandleCursor()
         {
-            var kb = Keyboard.current;
             var mouse = Mouse.current;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame)
-            {
-                Cursor.lockState = CursorLockMode.None;
-                Cursor.visible = true;
-            }
-            else if (mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
+            if (mouse != null && mouse.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked)
             {
                 Cursor.lockState = CursorLockMode.Locked;
                 Cursor.visible = false;

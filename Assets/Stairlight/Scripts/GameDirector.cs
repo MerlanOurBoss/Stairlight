@@ -23,7 +23,9 @@ namespace Stairlight
         public static GameDirector Instance { get; private set; }
 
         [Header("Уровни")]
-        [Tooltip("С какого подъезда начинать (1 — Хрущёвка); превью в редакторе показывает его же")] [Min(1)]
+        [Tooltip("Главное меню при запуске. Выключите, чтобы Play сразу начинал StartLevel")]
+        public bool ShowTitle = true;
+        [Tooltip("С какого подъезда начинать без главного меню (1 — Хрущёвка); превью в редакторе показывает его же")] [Min(1)]
         public int StartLevel = 1;
         [Tooltip("Подъезды по порядку: этажи, скорость существа, предметы, беды")]
         public Level[] Levels = Level.Defaults();
@@ -77,7 +79,7 @@ namespace Stairlight
         [Tooltip("Сколько раз за попытку спрашивать")] public int MaxFloorQuestions = 3;
         [Tooltip("Не чаще, чем раз в столько секунд")] public float FloorQuestionCooldown = 20f;
 
-        public enum Phase { Intro, Playing, Caught, Home }
+        public enum Phase { Title, Intro, Playing, Caught, Home }
         public Phase Current { get; private set; }
 
         public Stairwell Stairwell { get; private set; }
@@ -89,6 +91,8 @@ namespace Stairlight
 
         /// <summary>The level being played; a scene reload (R, F8) keeps it until the director moves on.</summary>
         static int? playing;
+        /// <summary>The next load opens on the title: at launch and after «Главное меню».</summary>
+        static bool atTitle = true;
 
         // Home: the door swings, black, slam; then the landing through the peephole, where the light comes on by itself.
         const float CaughtTextAt = 5f, SlamAt = 1.3f, PeepholeAt = 2.2f, LampByItselfAt = 4.4f, HomeTextAt = 8.5f;
@@ -96,6 +100,7 @@ namespace Stairlight
         AudioSource ambience, inside;
         Items items;
         Breaker breaker;
+        GameMenu menu;
         Silhouette silhouette;
         LensDistortion lens;
         Texture2D peepholeMask;
@@ -115,13 +120,20 @@ namespace Stairlight
         GUIStyle titleStyle, textStyle, hudStyle, debugStyle;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        static void ResetStatics() => playing = null; // Play starts from StartLevel even without a domain reload
+        static void ResetStatics() // Play starts from the title (or StartLevel) even without a domain reload
+        {
+            playing = null;
+            atTitle = true;
+        }
 
         void Awake()
         {
             Instance = this;
             if (Levels == null || Levels.Length == 0) Levels = Level.Defaults();
-            LevelIndex = Mathf.Clamp(playing ?? StartLevel - 1, 0, Levels.Length - 1);
+            bool bot = PlaytestBot.NextRun != null;
+            bool title = ShowTitle && atTitle && !bot; // behind the title stands the подъезд «Продолжить» would open
+            atTitle = false;
+            LevelIndex = Mathf.Clamp(title ? Prefs.Last : playing ?? StartLevel - 1, 0, Levels.Length - 1);
             playing = LevelIndex;
             introSeconds = IntroSeconds + (LevelIndex > 0 ? 1.5f : 0f); // the later ones have more to read
             LightButton.GlobalDisabled = false;
@@ -171,7 +183,18 @@ namespace Stairlight
             Mix.Route(ambience, Bus.Ambience);
             ambience.Play();
 
-            SetPhase(Phase.Intro);
+            menu = gameObject.AddComponent<GameMenu>();
+            menu.Setup(this);
+            if (title)
+            {
+                SetPhase(Phase.Title);
+                menu.ShowTitle();
+            }
+            else
+            {
+                SetPhase(Phase.Intro);
+                if (!bot) Prefs.Started(LevelIndex);
+            }
             if (PlaytestBot.NextRun is PlaytestBot.Profile profile)
             {
                 PlaytestBot.NextRun = null;
@@ -254,14 +277,18 @@ namespace Stairlight
         {
             float dt = Time.deltaTime;
             phaseTime += dt;
+            if (GameMenu.BlocksInput) return; // the title or the pause has the keys
             var kb = Keyboard.current;
-            if (kb != null && kb.backquoteKey.wasPressedThisFrame) showDebug = !showDebug;
-            if (kb != null && kb.f6Key.wasPressedThisFrame)
+            if (kb != null && Debug.isDebugBuild) // playtest tools: the editor and Development Builds only
             {
-                askOverride = !AskOn;
-                Notify(AskOn ? "Вопрос «на каком этаже оно?»: включён" : "Вопрос «на каком этаже оно?»: выключен");
+                if (kb.backquoteKey.wasPressedThisFrame) showDebug = !showDebug;
+                if (kb.f6Key.wasPressedThisFrame)
+                {
+                    askOverride = !AskOn;
+                    Notify(AskOn ? "Вопрос «на каком этаже оно?»: включён" : "Вопрос «на каком этаже оно?»: выключен");
+                }
+                if (kb.f8Key.wasPressedThisFrame) PlaytestBot.RestartWithNext(GetComponent<PlaytestBot>());
             }
-            if (kb != null && kb.f8Key.wasPressedThisFrame) PlaytestBot.RestartWithNext(GetComponent<PlaytestBot>());
             if (asking)
             {
                 ReadAnswer(kb);
@@ -291,17 +318,49 @@ namespace Stairlight
                     break;
                 case Phase.Caught:
                 case Phase.Home:
-                    float textAt = Current == Phase.Caught ? CaughtTextAt : HomeTextAt;
                     bool restart = (kb != null && kb.rKey.wasPressedThisFrame)
                                    || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
-                    if (phaseTime > textAt && restart)
+                    if (AwaitsRestart && restart)
                     {
                         if (Current == Phase.Home) playing = (LevelIndex + 1) % Levels.Length; // the next подъезд
-                        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+                        Reload();
                     }
                     break;
             }
         }
+
+        // ---------- menu ----------
+
+        /// <summary>The pause menu may open: not on the title, not while the playtest question waits for a digit.</summary>
+        public bool CanPause => Current != Phase.Title && !asking;
+
+        /// <summary>The end text is up: R / Start mean «again» (or «next»), not pause.</summary>
+        public bool AwaitsRestart => (Current == Phase.Caught && phaseTime > CaughtTextAt) || (Current == Phase.Home && phaseTime > HomeTextAt);
+
+        /// <summary>From the title: play this подъезд. The one already standing behind the menu starts at once.</summary>
+        public void Begin(int level)
+        {
+            if (Current == Phase.Title && level == LevelIndex)
+            {
+                menu.Close();
+                SetPhase(Phase.Intro);
+                Prefs.Started(LevelIndex);
+                return;
+            }
+            playing = level;
+            Reload();
+        }
+
+        /// <summary>The same подъезд from the start, new layout.</summary>
+        public void Restart() => Reload();
+
+        public void ToTitle()
+        {
+            atTitle = true;
+            Reload();
+        }
+
+        static void Reload() => SceneManager.LoadScene(SceneManager.GetActiveScene().name);
 
         void SetPhase(Phase phase)
         {
@@ -365,6 +424,30 @@ namespace Stairlight
             door.Shout();
             Creature.Retreat(-1f);
             OnNoise(6f);
+        }
+
+        /// <summary>A parcel went: into a hand (the tip), onto the mat, or nowhere (nobody at the door when it opened).</summary>
+        public void OnOrder(Order order)
+        {
+            if (order.Status == Order.State.Handed)
+            {
+                items.AddTenge(order.TipTenge);
+                order.Tip(items, Level);
+            }
+            else items.Remind();
+        }
+
+        /// <summary>The player came up to a parcel's door: the HUD line says which flats are still waiting.</summary>
+        public void OnNearOrder() => items.Remind();
+
+        /// <summary>The line above the level's own intro: the courier's last order, and the parcels on the way.</summary>
+        string Briefing()
+        {
+            int home = Stairwell.HomeDoor != null ? Stairwell.HomeDoor.Number : 0;
+            string s = LastLevel ? $"Смена кончилась. Домой, кв. {home}." : $"Ночная смена. Последний заказ — кв. {home}, {Stairwell.Floors}-й этаж.";
+            if (Stairwell.Orders.Count > 0)
+                s += "\nПо пути: " + string.Join(", ", Stairwell.Orders.Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)"));
+            return s;
         }
 
         /// <summary>The neighbour's keys at his door: once per level, HideSeconds behind it.</summary>
@@ -471,6 +554,7 @@ namespace Stairlight
             Creature.Active = false;
             door.Open();
             StartCoroutine(HomeSequence(door));
+            if (!BotPlaying) Prefs.Finished(LevelIndex, Levels.Length);
             Debug.Log("[Stairlight] Home. " + Stats().Replace('\n', ' '));
             LogAttempt("дома");
         }
@@ -549,7 +633,12 @@ namespace Stairlight
                 items.Matches.ToString(), F(items.PhoneCharge), breaker.Trips.ToString(),
                 items.Found.ToString(), F(rummageTime), F(rummageDark), stashListens.ToString(),
                 Stairwell.Repairs.Count(r => !r.IsBroken).ToString(), F(Stairwell.Repairs.Sum(r => r.WorkSeconds)),
-                Stairwell.Grates.Count(g => g.WasLatched).ToString(), F(Stairwell.Grates.Sum(g => g.Held)));
+                Stairwell.Grates.Count(g => g.WasLatched).ToString(), F(Stairwell.Grates.Sum(g => g.Held)),
+                Stairwell.Orders.Count.ToString(), Stairwell.Orders.Count(o => o.Status == Order.State.Handed).ToString(),
+                Stairwell.Orders.Count(o => o.Status == Order.State.Left).ToString(),
+                Stairwell.Orders.Count(o => o.Status == Order.State.Missed).ToString(), items.Tenge.ToString(),
+                F(Stairwell.Orders.Sum(o => o.Waited)), F(Stairwell.Orders.Sum(o => o.WaitedDark)),
+                string.Join(" ", Stairwell.Orders.Select(o => F(o.AnswerSeconds))));
             PlaytestLog.Append(row);
             Debug.Log($"[Stairlight] Playtest: {row}\n→ {PlaytestLog.FilePath}");
         }
@@ -588,8 +677,13 @@ namespace Stairlight
         string Stats()
         {
             string margin = margins.Count > 0 ? $"{margins.Average():0.0} с" : "—";
-            return $"Время: {runTime:0.0} с · в темноте: {darkTime:0.0} с · нажатий: {presses}\n" +
-                   $"Средний запас света у следующей кнопки: {margin}";
+            string s = $"Время: {runTime:0.0} с · в темноте: {darkTime:0.0} с · нажатий: {presses}\n" +
+                       $"Средний запас света у следующей кнопки: {margin}";
+            var orders = Stairwell.Orders;
+            if (orders.Count > 0)
+                s += $"\nПосылки: в руки {orders.Count(o => o.Status == Order.State.Handed)}, у порога {orders.Count(o => o.Status == Order.State.Left)}" +
+                     $" из {orders.Count} · чаевые: {items.Tenge} тг";
+            return s;
         }
 
         // ---------- presentation ----------
@@ -604,11 +698,11 @@ namespace Stairlight
                 case Phase.Intro:
                     fade = Mathf.Clamp01(introSeconds - phaseTime);
                     title = LevelIndex == 0 ? "Свет в подъезде" : $"{LevelIndex + 1}. {Level.Name}";
-                    text = Level.Intro;
+                    text = Briefing() + (string.IsNullOrEmpty(Level.Intro) ? "" : "\n\n" + Level.Intro);
                     break;
                 case Phase.Caught:
                     fade = Mathf.Clamp01(phaseTime - (CaughtTextAt - 1f));
-                    if (phaseTime > CaughtTextAt) { title = "Оно догнало."; text = Stats() + "\n\nR — ещё раз"; }
+                    if (phaseTime > CaughtTextAt) { title = "Оно догнало."; text = Stats() + "\n\nR — ещё раз     Esc — меню"; }
                     break;
                 case Phase.Home:
                     if (phaseTime < PeepholeAt) fade = Mathf.Clamp01(phaseTime);
@@ -616,8 +710,8 @@ namespace Stairlight
                     else fade = Mathf.Clamp01((phaseTime - (HomeTextAt - 1.2f)) / 1.2f);
                     if (phaseTime > HomeTextAt)
                     {
-                        title = "Дома.";
-                        text = Stats() + (LastLevel ? "\n\nКонец.     R — сначала" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}");
+                        title = LastLevel ? "Дома." : "Доставлено.";
+                        text = Stats() + (LastLevel ? "\n\nКонец.     R — сначала" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}") + "     Esc — меню";
                     }
                     break;
             }
@@ -635,7 +729,7 @@ namespace Stairlight
                 GUI.color = new Color(1f, 1f, 1f, Current == Phase.Intro ? fade : 1f);
                 float y = Screen.height * 0.36f, titleH = titleStyle.fontSize * 1.6f;
                 GUI.Label(new Rect(0, y, Screen.width, titleH), title, titleStyle);
-                GUI.Label(new Rect(Screen.width * 0.1f, y + titleH + 10, Screen.width * 0.8f, textStyle.fontSize * 9f), text, textStyle);
+                GUI.Label(new Rect(Screen.width * 0.1f, y + titleH + 10, Screen.width * 0.8f, textStyle.fontSize * 12f), text, textStyle);
                 GUI.color = Color.white;
             }
             DrawItems();
@@ -652,8 +746,13 @@ namespace Stairlight
             float a = Mathf.Clamp01(Mathf.Max(5f - phaseTime, 3f - (Time.time - items.ChangedAt)));
             if (a <= 0f) return;
             var view = PixelScreen.ScreenRect;
+            var rect = new Rect(view.x + 24f, view.yMax - hudStyle.fontSize * 2.6f, view.width - 48f, hudStyle.fontSize * 2f);
+            string line = items.Describe();
+            float shadow = Mathf.Max(1f, hudStyle.fontSize / 10f); // readable over the parcel in hand and a lit floor
+            GUI.color = new Color(0f, 0f, 0f, a * 0.85f);
+            GUI.Label(new Rect(rect.x + shadow, rect.y + shadow, rect.width, rect.height), line, hudStyle);
             GUI.color = new Color(1f, 1f, 1f, a);
-            GUI.Label(new Rect(view.x + 24f, view.yMax - hudStyle.fontSize * 2.6f, view.width - 48f, hudStyle.fontSize * 2f), items.Describe(), hudStyle);
+            GUI.Label(rect, line, hudStyle);
             GUI.color = Color.white;
         }
 

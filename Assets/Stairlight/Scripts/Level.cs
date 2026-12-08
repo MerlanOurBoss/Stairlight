@@ -21,6 +21,8 @@ namespace Stairlight
         [Tooltip("Ключи соседа: один раз спрятаться в его квартире на 15 с, но внутри может быть что-то хуже")]
         public bool NeighbourKeys;
         [Tooltip("Звонки у дверей: отвлекают существо на этаж, но это шум, и сосед может разозлиться")] public bool Doorbells;
+        [Tooltip("Посылок по пути (кроме последнего заказа наверху): позвонить и ждать жильца — чаевые; оставить у двери — без них")]
+        [Min(0)] public int Orders;
 
         [Header("Что в подъезде")]
         [Tooltip("Мусор на лестнице: наступил — шум, как от бега")] public bool Trash;
@@ -48,15 +50,16 @@ namespace Stairlight
             new Level
             {
                 Name = "Панелька", Floors = 9, CreatureSecondsPerFloor = 6f,
-                Matches = 2, Stashes = 6, Grates = 2, Trash = true, Paint = new(0.2f, 0.29f, 0.4f),
-                Intro = "Девять этажей. На лестнице мусор. Спичек мало, кто-то держит их в щитках.\n\n" +
+                Matches = 2, Stashes = 6, Grates = 2, Trash = true, Orders = 2, Paint = new(0.2f, 0.29f, 0.4f),
+                Intro = "На лестнице мусор. Спичек мало, кто-то держит их в щитках.\n\n" +
+                        "E у двери с посылкой — позвонить и ждать     E ещё раз — оставить у порога\n" +
                         "F — чиркнуть спичкой     E (держать) у открытого щитка — шарить\n" +
                         "E (держать) с лестницы у решётки — задвинуть её за собой",
             },
             new Level
             {
                 Name = "Общага", Floors = 9, CreatureSecondsPerFloor = 5.5f,
-                Matches = 1, Stashes = 6, Grates = 2, NeighbourKeys = true, Doorbells = true, Trash = true, BrokenButtons = 0.3f,
+                Matches = 1, Stashes = 6, Grates = 2, NeighbourKeys = true, Doorbells = true, Trash = true, BrokenButtons = 0.3f, Orders = 3,
                 Paint = new(0.33f, 0.22f, 0.13f),
                 Intro = "Не все кнопки работают. У вас ключи соседа, номер квартиры на брелоке.\n\n" +
                         "E у его двери — спрятаться     E у звонка — позвонить\nE (держать) у сожжённой кнопки — ковырять контакт",
@@ -64,17 +67,17 @@ namespace Stairlight
             new Level
             {
                 Name = "Новостройка", Floors = 16, CreatureSecondsPerFloor = 5f,
-                PhoneSeconds = 24f, Stashes = 10, Grates = 3, Doorbells = true, BurntLamps = 0.25f, MotionSensors = true,
+                PhoneSeconds = 24f, Stashes = 10, Grates = 3, Doorbells = true, BurntLamps = 0.25f, MotionSensors = true, Orders = 4,
                 Paint = new(0.5f, 0.46f, 0.38f), LampColor = new(0.86f, 0.93f, 1f),
-                Intro = "Шестнадцать этажей. Свет включают датчики движения, и не все лампы целы.\n\n" +
+                Intro = "Свет включают датчики движения, и не все лампы целы.\n\n" +
                         "Q — фонарик на телефоне     E (держать) под тёмной лампой — стучать по ней, пока не загорится",
             },
             new Level
             {
                 Name = "Свой дом", Floors = 9, CreatureSecondsPerFloor = 4.5f,
                 Matches = 1, Stashes = 6, Grates = 2, PhoneSeconds = 12f, NeighbourKeys = true, Doorbells = true, Trash = true,
-                BrokenButtons = 0.15f, BurntLamps = 0.15f, Mimic = true, Paint = new(0.16f, 0.3f, 0.29f),
-                Intro = "Девять этажей. Вы здесь живёте.",
+                BrokenButtons = 0.15f, BurntLamps = 0.15f, Mimic = true, Orders = 2, Paint = new(0.16f, 0.3f, 0.29f),
+                Intro = "Вы здесь живёте.",
             },
         };
     }

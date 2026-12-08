@@ -15,6 +15,8 @@ namespace Stairlight
         public bool Keyed { get; set; }
         /// <summary>Inside the keyed flat is something worse than the stairwell.</summary>
         public bool Worse { get; set; }
+        /// <summary>A parcel for this flat: the door and its bell call the resident instead.</summary>
+        public Order Order { get; set; }
 
         Transform hinge;
         AudioSource src;
@@ -36,6 +38,11 @@ namespace Stairlight
                 if (director != null) director.OnReachedHome(this);
                 return;
             }
+            if (Order != null)
+            {
+                Order.Press();
+                return;
+            }
             var items = player.GetComponent<Items>();
             if (Keyed && items != null && items.HasKeys && director != null)
             {
@@ -50,6 +57,11 @@ namespace Stairlight
         /// <summary>The bell: the first ring distracts the creature (the director decides); later ones only click.</summary>
         public void Ring()
         {
+            if (Order != null)
+            {
+                Order.Press();
+                return;
+            }
             src.pitch = 1f;
             if (rung || LightButton.GlobalDisabled)
             {
@@ -81,6 +93,40 @@ namespace Stairlight
 
         public void Open() => StartCoroutine(Swing(0f));
 
+        /// <summary>The bell, with nothing else to it (a parcel's resident is expecting it).</summary>
+        public void Chime()
+        {
+            src.pitch = 1f;
+            src.PlayOneShot(Sfx.DoorBell, 1f);
+        }
+
+        /// <summary>The lock turned and the chain slid from inside.</summary>
+        public void Unlatch()
+        {
+            src.pitch = 0.85f;
+            src.PlayOneShot(Sfx.Keys, 0.55f);
+        }
+
+        /// <summary>A box set down on the mat.</summary>
+        public void PutDown()
+        {
+            src.pitch = 0.8f;
+            src.PlayOneShot(Sfx.Rummage[0], 0.35f);
+        }
+
+        /// <summary>Out onto the landing as far as the chain lets it.</summary>
+        public void OpenOnChain() => StartCoroutine(Swing(0f, 0f, 24f, 0.45f));
+
+        /// <summary>Pulled shut from inside, not slammed.</summary>
+        public void CloseFromInside() => StartCoroutine(CloseRoutine());
+
+        IEnumerator CloseRoutine()
+        {
+            float from = hinge.localEulerAngles.y;
+            yield return Swing(0f, from, 0f, 0.35f, false);
+            Slam(0.35f);
+        }
+
         /// <summary>Shut. Quiet when the player closes it carefully behind them.</summary>
         public void Slam(float volume = 1f)
         {
@@ -90,15 +136,16 @@ namespace Stairlight
             src.PlayOneShot(Sfx.DoorSlam, volume);
         }
 
-        IEnumerator Swing(float delay)
+        IEnumerator Swing(float delay, float from = 0f, float to = 70f, float seconds = 0.8f, bool creak = true)
         {
             if (delay > 0f) yield return new WaitForSeconds(delay);
-            src.PlayOneShot(Sfx.Creaks[0], 0.6f);
-            for (float t = 0f; t < 0.8f; t += Time.deltaTime)
+            if (creak) src.PlayOneShot(Sfx.Creaks[0], 0.6f);
+            for (float t = 0f; t < seconds; t += Time.deltaTime)
             {
-                hinge.localRotation = Quaternion.Euler(0f, Mathf.SmoothStep(0f, 70f, t / 0.8f), 0f);
+                hinge.localRotation = Quaternion.Euler(0f, Mathf.SmoothStep(from, to, t / seconds), 0f);
                 yield return null;
             }
+            hinge.localRotation = Quaternion.Euler(0f, to, 0f);
         }
     }
 }

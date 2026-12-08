@@ -43,6 +43,8 @@ namespace Stairlight
         /// <summary>Burnt buttons and lamps a hand can bring back.</summary>
         public readonly List<Repair> Repairs = new();
         public readonly List<Grate> Grates = new();
+        /// <summary>Parcels for flats on the way up, from the bottom.</summary>
+        public readonly List<Order> Orders = new();
         public ApartmentDoor HomeDoor { get; private set; }
         /// <summary>The neighbour's door the player has keys to, or null.</summary>
         public ApartmentDoor KeyDoor { get; private set; }
@@ -67,6 +69,7 @@ namespace Stairlight
         bool keyWorse;
         readonly Dictionary<int, bool[]> stashTries = new(); // mid landing above floor k → does each try find a match
         readonly HashSet<int> grateFloors = new();             // mid landings with a gate at the foot of the flight up
+        readonly Dictionary<int, (int slot, int seed)> orderSlots = new(); // floor → which door has a parcel, and its resident's seed
         System.Random fixRolls;                                // how many tries each dead light takes
 
         static readonly Color FramePaint = new(0.68f, 0.66f, 0.6f);
@@ -87,6 +90,7 @@ namespace Stairlight
         static readonly Color BulbOnColor = new(1f, 0.92f, 0.75f);
         static readonly Color BulbOffColor = new(0.25f, 0.24f, 0.22f);
         static readonly Color DoorGapGlow = new(0.32f, 0.22f, 0.1f);
+        static readonly Color HallGlow = new(0.42f, 0.3f, 0.16f);
         static readonly Color HomeDoorColor = new(0.45f, 0.1f, 0.08f);
         static readonly Color ChuteTint = new(0.8f, 0.76f, 0.7f);
         static readonly Color MarkerBlue = new(0.1f, 0.12f, 0.3f);
@@ -227,6 +231,18 @@ namespace Stairlight
                 foreach (int k in Enumerable.Range(1, Mathf.Max(0, Floors - 2)).OrderBy(_ => r.Next()).ToList())
                     if (grateFloors.Count < Building.Grates && !grateFloors.Contains(k - 1) && !grateFloors.Contains(k + 1))
                         grateFloors.Add(k);
+            }
+            // Parcels: one door per floor at most, never the ground floor or the top, never the keyed flat.
+            orderSlots.Clear();
+            if (Building.Orders > 0)
+            {
+                var r = new System.Random(seed * 37 + 13);
+                foreach (int k in Enumerable.Range(1, Mathf.Max(0, Floors - 2)).OrderBy(_ => r.Next()).Take(Building.Orders).ToList())
+                {
+                    int slot = r.Next(4);
+                    if (k == keyFloor && slot == keySlot) slot = (slot + 1) % 4;
+                    orderSlots[k] = (slot, r.Next());
+                }
             }
             fixRolls = new System.Random(seed * 29 + 11);
             BuildShell();
@@ -557,11 +573,13 @@ namespace Stairlight
             for (int i = 0; i < slots.Length; i++)
             {
                 bool home = k == Floors - 1 && i == 1;
-                Door(parent, slots[i].pos, slots[i].normal, k * 4 + i + 1, home, k == keyFloor && i == keySlot, rnd);
+                int? order = orderSlots.TryGetValue(k, out var o) && o.slot == i ? o.seed : null;
+                Door(parent, slots[i].pos, slots[i].normal, k * 4 + i + 1, home, k == keyFloor && i == keySlot, rnd, order);
             }
         }
 
-        void Door(Transform parent, Vector3 wallPoint, Vector3 inward, int number, bool home, bool keyed, System.Random rnd)
+        void Door(Transform parent, Vector3 wallPoint, Vector3 inward, int number, bool home, bool keyed, System.Random rnd,
+                  int? orderSeed = null)
         {
             var go = new GameObject(home ? $"Door_{number}_HOME" : $"Door_{number}");
             go.transform.SetParent(parent, false);
@@ -580,7 +598,8 @@ namespace Stairlight
             Box("Jamb", go.transform, new(0.46f, 1f, -0.01f), new(0.05f, 2f, 0.03f), wood, false, false);
             // 12–48 cm from the wall, clear of the light under the door; small enough that the two mats in a
             // corner (back-wall door and side-wall door) keep 5 cm apart instead of overlapping and flickering.
-            if (home || rnd.NextDouble() < 0.6)
+            bool doormat = home || rnd.NextDouble() < 0.6;
+            if (doormat)
                 Cut(Box("Doormat", go.transform, new(0f, 0.007f, -0.3f), new(0.54f, 0.014f, 0.36f),
                     Mat(PixelArt.Doormat(rnd.Next(3)), 0f, null, false, 0f, DecalBias), false, false), ref doormatMesh, 3, 1, 2);
 
@@ -588,7 +607,9 @@ namespace Stairlight
             plate.localPosition = new(0.425f, 1.62f, -0.032f);
             SevenSeg(plate, number.ToString(), 0.09f, 0.055f, 0.012f, Mat(null, 0f, Brass, false, 0f, DecalBias));
 
+            bool ordered = orderSeed.HasValue;
             bool someoneHome = !home && rnd.NextDouble() < 0.5 && !keyed; // the neighbour who gave you the keys is away
+            someoneHome |= ordered; // they are waiting for the parcel (after the roll, so the layout stays the same)
             if (someoneHome) // light leaks under the door
                 Box("LightGap", go.transform, new(0f, 0.003f, -0.06f), new(0.7f, 0.004f, 0.1f), Unlit(DoorGapGlow), false, false);
 
@@ -601,7 +622,7 @@ namespace Stairlight
                 door.Worse = keyWorse;
                 KeyDoor = door;
             }
-            if (Building.Doorbells && !home)
+            if ((Building.Doorbells || ordered) && !home)
             {
                 // The bell push on the wall by the latch side, with a trigger big enough to find in the dark.
                 var bell = Box("Bell", go.transform, new(0.58f, 1.45f, -0.013f), new(0.05f, 0.07f, 0.026f), Lit(BellIvory), false, false);
@@ -611,7 +632,30 @@ namespace Stairlight
                 trigger.size = new(3f, 2.2f, 4f); // 15 × 15 × 10 cm
                 bell.gameObject.AddComponent<DoorBell>().Door = door;
             }
-            if (someoneHome) occupied.Add((door, (number - 1) / 4));
+            if (ordered)
+            {
+                // The hall behind, lit: shown only while the door is open outward on its chain.
+                var hall = Box("Hall", go.transform, new(0f, 1f, -0.012f), new(0.82f, 1.96f, 0.002f),
+                               Mat(null, 0f, HallGlow, true, 0f, DecalBias), false, false).gameObject; // over the wall skin, like a decal
+                hall.SetActive(false);
+                var spill = new GameObject("HallLight").AddComponent<Light>();
+                spill.transform.SetParent(go.transform, false);
+                spill.transform.localPosition = new(0.45f, 1.1f, -0.12f); // at the gap on the latch side, not in front of the leaf
+                spill.type = LightType.Point;
+                spill.color = new(1f, 0.76f, 0.48f);
+                spill.range = 2.6f;
+                spill.shadows = LightShadows.None;
+                spill.enabled = false;
+                // Left at the door: on the mat by the hinge, clear of the leaf when it opens on the chain.
+                var onMat = HeldParcel.Build(this, go.transform, number);
+                onMat.localPosition = new(-0.2f, doormat ? 0.014f : 0f, -0.36f);
+                onMat.localRotation = Quaternion.Euler(0f, 84f, 0f);
+                onMat.gameObject.SetActive(false);
+                var order = go.AddComponent<Order>();
+                order.Setup(door, (number - 1) / 4, new System.Random(orderSeed.Value), spill, hall, onMat.gameObject);
+                Orders.Add(order);
+            }
+            else if (someoneHome) occupied.Add((door, (number - 1) / 4)); // the TV, the dog and the quarrel stay off a parcel's door
         }
 
         /// <summary>

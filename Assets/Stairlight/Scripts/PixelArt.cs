@@ -391,6 +391,19 @@ namespace Stairlight
 
         public static Texture2D NoteDog => Paper("note_dog", 34, false, Ink, 56, 40, "НЕ", "ЗВОНИТЬ!", "СОБАКА");
 
+        /// <summary>The courier's sticker on a parcel: the flat number over a barcode.</summary>
+        public static Texture2D ParcelLabel(int flat) => Cached("label" + flat, () =>
+        {
+            const int w = 42, h = 18;
+            var c = new Canvas(w, h, new Color(0.86f, 0.85f, 0.8f), 40 + flat);
+            c.Grain(0.03f);
+            string text = "КВ." + flat;
+            c.Text((w - PixelFont.Measure(text)) / 2, 2, text, Ink);
+            for (int x = 4; x < w - 4; x += 1 + c.Next(2))
+                if (c.Next(3) > 0) c.Rect(x, 11, 1, 5, Color.black);
+            return c.ToTexture("ParcelLabel", false);
+        });
+
         static Texture2D Paper(string key, int seed, bool tearOffs, Color ink, params string[] lines) =>
             Paper(key, seed, tearOffs, ink, 72, 90, lines);
 

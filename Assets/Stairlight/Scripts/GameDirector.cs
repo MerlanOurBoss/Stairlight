@@ -444,7 +444,10 @@ namespace Stairlight
         string Briefing()
         {
             int home = Stairwell.HomeDoor != null ? Stairwell.HomeDoor.Number : 0;
-            string s = LastLevel ? $"Смена кончилась. Домой, кв. {home}." : $"Ночная смена. Последний заказ — кв. {home}, {Stairwell.Floors}-й этаж.";
+            string s = LastLevel
+                ? $"Последний заказ смены — кв. {home}, {Stairwell.Floors}-й этаж.\nВы ничего не заказывали." // the level's intro says whose flat it is
+                : $"Ночная смена. Последний заказ — кв. {home}, {Stairwell.Floors}-й этаж.";
+            if (!string.IsNullOrEmpty(Level.Comment)) s += $"\nКомментарий: «{Level.Comment}»";
             if (Stairwell.Orders.Count > 0)
                 s += "\nПо пути: " + string.Join(", ", Stairwell.Orders.Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)"));
             return s;
@@ -553,6 +556,7 @@ namespace Stairlight
             Player.CanInteract = false;
             Creature.Active = false;
             door.Open();
+            if (!LastLevel) Notify("— Заходите, быстро."); // the last customer was waiting at the door and knows why
             StartCoroutine(HomeSequence(door));
             if (!BotPlaying) Prefs.Finished(LevelIndex, Levels.Length);
             Debug.Log("[Stairlight] Home. " + Stats().Replace('\n', ' '));

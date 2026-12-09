@@ -12,6 +12,7 @@ namespace Stairlight
     {
         public string Name = "Хрущёвка";
         [Tooltip("Текст под названием, пока гаснет заставка")] [TextArea(2, 4)] public string Intro = "";
+        [Tooltip("Комментарий клиента к последнему заказу, на заставке под адресом")] [TextArea(1, 3)] public string Comment = "";
         [Min(2)] public int Floors = 5;
         [Tooltip("Секунд на этаж, пока темно")] public float CreatureSecondsPerFloor = 7f;
 
@@ -45,12 +46,14 @@ namespace Stairlight
             new Level
             {
                 Name = "Хрущёвка", Floors = 5, CreatureSecondsPerFloor = 7f,
+                Comment = "Домофон не работает. Свет на лестнице по кнопкам, горит недолго.",
                 Intro = "Играйте в наушниках\n\nWASD — идти     E — свет     Shift — бежать     ПКМ (держать) — прислушаться",
             },
             new Level
             {
                 Name = "Панелька", Floors = 9, CreatureSecondsPerFloor = 6f,
                 Matches = 2, Stashes = 6, Grates = 2, Trash = true, Orders = 2, Paint = new(0.2f, 0.29f, 0.4f),
+                Comment = "Лифт не работает, извините. В темноте не стойте.",
                 Intro = "На лестнице мусор. Спичек мало, кто-то держит их в щитках.\n\n" +
                         "E у двери с посылкой — позвонить и ждать     E ещё раз — оставить у порога\n" +
                         "F — чиркнуть спичкой     E (держать) у открытого щитка — шарить\n" +
@@ -61,6 +64,7 @@ namespace Stairlight
                 Name = "Общага", Floors = 9, CreatureSecondsPerFloor = 5.5f,
                 Matches = 1, Stashes = 6, Grates = 2, NeighbourKeys = true, Doorbells = true, Trash = true, BrokenButtons = 0.3f, Orders = 3,
                 Paint = new(0.33f, 0.22f, 0.13f),
+                Comment = "Если снизу кто-то идёт, не ждите. Поднимайтесь.",
                 Intro = "Не все кнопки работают. У вас ключи соседа, номер квартиры на брелоке.\n\n" +
                         "E у его двери — спрятаться     E у звонка — позвонить\nE (держать) у сожжённой кнопки — ковырять контакт",
             },
@@ -69,6 +73,7 @@ namespace Stairlight
                 Name = "Новостройка", Floors = 16, CreatureSecondsPerFloor = 5f,
                 PhoneSeconds = 24f, Stashes = 10, Grates = 3, Doorbells = true, BurntLamps = 0.25f, MotionSensors = true, Orders = 4,
                 Paint = new(0.5f, 0.46f, 0.38f), LampColor = new(0.86f, 0.93f, 1f),
+                Comment = "Я открою сразу. Только не останавливайтесь.",
                 Intro = "Свет включают датчики движения, и не все лампы целы.\n\n" +
                         "Q — фонарик на телефоне     E (держать) под тёмной лампой — стучать по ней, пока не загорится",
             },

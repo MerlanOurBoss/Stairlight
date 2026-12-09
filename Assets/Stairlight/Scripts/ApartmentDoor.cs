@@ -55,6 +55,18 @@ namespace Stairlight
         }
 
         /// <summary>The bell: the first ring distracts the creature (the director decides); later ones only click.</summary>
+        /// <summary>Home, a parcel to ring for or leave, or the flat the keys are for; a locked door only rattles.</summary>
+        public bool Usable(PlayerController player)
+        {
+            if (IsHome) return GameDirector.Instance != null;
+            if (Order != null) return Order.CanPress;
+            var items = player.GetComponent<Items>();
+            return Keyed && items != null && items.HasKeys && GameDirector.Instance != null;
+        }
+
+        /// <summary>The bell would ring (or call the parcel's resident): rung once, it only clicks.</summary>
+        public bool CanRing => Order != null ? Order.CanPress : !rung && !LightButton.GlobalDisabled;
+
         public void Ring()
         {
             if (Order != null)

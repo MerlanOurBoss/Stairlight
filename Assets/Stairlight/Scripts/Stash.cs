@@ -40,6 +40,14 @@ namespace Stairlight
         public int TriesDone => next;
         public Vector3 Point => transform.position;
         public void Begin(PlayerController player) => Interact(player);
+        public bool Usable(PlayerController player) => IsOpen;
+
+        /// <summary>The panel E is held at, for the progress ring (<see cref="InteractPrompt"/>); null when none.</summary>
+        public static Stash Searched { get; private set; }
+        /// <summary>How far the current try has got, 0..1: at 1 it turns up a match or nothing.</summary>
+        public float Progress => progress / SearchSeconds;
+        /// <summary>Where the prompt sits: the middle of the reach-in zone, as for the E before it.</summary>
+        public Vector3 Anchor => GetComponent<Collider>().bounds.center;
 
         bool[] outcomes;
         int next;
@@ -63,7 +71,9 @@ namespace Stairlight
 
         public void Interact(PlayerController player)
         {
-            if (IsOpen) searcher = player; // a shut panel is just a panel
+            if (!IsOpen) return; // a shut panel is just a panel
+            searcher = player;
+            Searched = this;
         }
 
         void OnDisable() => Stop();
@@ -124,6 +134,7 @@ namespace Stairlight
         {
             if (searcher != null) searcher.IsRummaging = false;
             searcher = null;
+            if (Searched == this) Searched = null;
         }
     }
 }

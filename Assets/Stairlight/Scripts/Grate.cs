@@ -78,10 +78,15 @@ namespace Stairlight
         }
 
         /// <summary>Only from above: from the landing you would lock yourself out.</summary>
+        /// <summary>Open, and the player is on the stairs above it: from the landing it only gives a little.</summary>
+        public bool Usable(PlayerController player) => CanLatch && FromStairs(player);
+
+        bool FromStairs(PlayerController player) => transform.InverseTransformPoint(player.transform.position).z <= -0.15f;
+
         public void Interact(PlayerController player)
         {
             if (!CanLatch) return;
-            if (transform.InverseTransformPoint(player.transform.position).z > -0.15f)
+            if (!FromStairs(player))
             {
                 src.pitch = Random.Range(0.9f, 1.1f);
                 src.PlayOneShot(Sfx.GateRattle[0], 0.15f); // it gives a little: wrong side

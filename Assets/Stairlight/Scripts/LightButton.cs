@@ -5,6 +5,8 @@ namespace Stairlight
     public interface IInteractable
     {
         void Interact(PlayerController player);
+        /// <summary>E here would do something now: the key prompt shows (<see cref="InteractPrompt"/>).</summary>
+        bool Usable(PlayerController player);
     }
 
     /// <summary>Something done by holding E for a while on a landing (a panel, a dead light, a gate): for the bot.</summary>
@@ -79,6 +81,10 @@ namespace Stairlight
             if (GlobalDisabled || Breaker.IsOut || Broken || Presses >= durations.Length) return;
             Press();
         }
+
+        /// <summary>A burnt one can be picked at; a working one lights unless the breaker is out or it has given all it had.</summary>
+        public bool Usable(PlayerController player) =>
+            !GlobalDisabled && (Broken ? repair != null : !Breaker.IsOut && Presses < durations.Length);
 
         /// <summary>The contact caught: the LED comes back and the light goes on as at a first press.</summary>
         void Fix()

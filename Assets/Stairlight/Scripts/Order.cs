@@ -83,6 +83,11 @@ namespace Stairlight
         /// <summary>Puts the resident's sounds `depth` metres into the flat, behind the door.</summary>
         void Place(float depth) => inside.transform.localPosition = new Vector3(0f, 1.1f, depth); // local +z points into the flat
 
+        /// <summary>E at the door or the bell would ring, or (once rung) leave the parcel on the mat.</summary>
+        public bool CanPress =>
+            GameDirector.Instance != null && GameDirector.Instance.Current == GameDirector.Phase.Playing
+            && (Status == State.Waiting || Status == State.Coming && Time.time - rungAt > LeaveAfter);
+
         /// <summary>E at the door or the bell.</summary>
         public void Press()
         {

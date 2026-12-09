@@ -48,6 +48,11 @@ namespace Stairlight
         public bool IsBusy { get; set; }
         /// <summary>E (or the bot) is held down: searching goes on only while it is.</summary>
         public bool InteractHeld => CanInteract && (interact.IsPressed() || BotInteract);
+        /// <summary>What E would use right now, if it would do anything; null otherwise. Where to show it: FocusPoint.</summary>
+        public IInteractable Focus { get; private set; }
+        public Vector3 FocusPoint { get; private set; }
+        /// <summary>The last input came from a gamepad: prompts show its button instead of the key.</summary>
+        public bool UsesGamepad { get; private set; }
         /// <summary>What the player carries (matches, phone), once the director has handed it out.</summary>
         [System.NonSerialized] public Items Carried;
 
@@ -65,6 +70,7 @@ namespace Stairlight
 
         CharacterController cc;
         InputAction move, look, lookPad, interact, run, listen;
+        readonly Collider[] nearby = new Collider[64]; // walls, slabs and rail blockers come too
         AudioSource steps, breath;
         Vector3 velocity;
         float vertical, yaw, pitch, stepAccum, bobPhase, breathTimer, tripTimer, fall;
@@ -123,6 +129,7 @@ namespace Stairlight
             camGo.AddComponent<AudioListener>();
             camGo.AddComponent<MasterLimiter>(); // filter order = component order: limit first…
             camGo.AddComponent<MixMeter>();      // …then measure what the player hears (F9)
+            gameObject.AddComponent<InteractPrompt>();
 
             steps = gameObject.AddComponent<AudioSource>();
             steps.playOnAwake = false;
@@ -225,23 +232,39 @@ namespace Stairlight
             Cam.transform.localRotation = Quaternion.Euler(pitch + fall * 25f, 0f, fall * 8f);
             Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, IsListening ? BaseFov - 8f : BaseFov, dt * 3f);
 
-            if (CanInteract && interact.WasPressedThisFrame()) TryInteract();
+            var actor = move.activeControl ?? look.activeControl ?? lookPad.activeControl ?? interact.activeControl;
+            if (actor != null) UsesGamepad = actor.device is Gamepad;
+
+            Collider at = null;
+            var reached = CanInteract ? Pick(out at) : null;
+            bool working = (IsRummaging || IsBusy) && InteractHeld; // hands already on it
+            Focus = reached != null && !working && reached.Usable(this) ? reached : null;
+            if (Focus != null) FocusPoint = at.bounds.center;
+
+            if (CanInteract && interact.WasPressedThisFrame()) reached?.Interact(this);
         }
 
-        void TryInteract()
+        /// <summary>What E reaches: what the eyes point at, or in the dark the nearest thing inside a narrow cone.</summary>
+        IInteractable Pick(out Collider at)
         {
             Vector3 origin = Cam.transform.position, fwd = Cam.transform.forward;
             int mask = ~(1 << IgnoreRaycastLayer);
+            at = null;
             IInteractable best = null;
             if (Physics.SphereCast(origin, 0.1f, fwd, out var hit, InteractDistance, mask, QueryTriggerInteraction.Collide))
+            {
                 best = hit.collider.GetComponentInParent<IInteractable>();
+                at = hit.collider;
+            }
 
             if (best == null)
             {
                 // Forgiving fallback for the dark: the nearest interactable inside a narrow cone.
                 float bestAngle = 22f;
-                foreach (var c in Physics.OverlapSphere(origin, InteractDistance, mask, QueryTriggerInteraction.Collide))
+                int n = Physics.OverlapSphereNonAlloc(origin, InteractDistance, nearby, mask, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < n; i++)
                 {
+                    var c = nearby[i];
                     var candidate = c.GetComponentInParent<IInteractable>();
                     if (candidate == null) continue;
                     float angle = Vector3.Angle(fwd, c.bounds.center - origin);
@@ -249,11 +272,11 @@ namespace Stairlight
                     {
                         bestAngle = angle;
                         best = candidate;
+                        at = c;
                     }
                 }
             }
-
-            best?.Interact(this);
+            return best;
         }
 
         void PlayStep()

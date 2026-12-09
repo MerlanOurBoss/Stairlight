@@ -8,5 +8,6 @@ namespace Stairlight
         public ApartmentDoor Door;
 
         public void Interact(PlayerController player) => Door.Ring();
+        public bool Usable(PlayerController player) => Door.CanRing;
     }
 }

@@ -80,8 +80,11 @@ namespace Stairlight
 
         public void Interact(PlayerController player)
         {
-            if (Burnt && repair != null && !LightButton.GlobalDisabled) repair.Begin(player);
+            if (Usable(player)) repair.Begin(player);
         }
+
+        /// <summary>Only a burnt one: tapping it until the filament catches.</summary>
+        public bool Usable(PlayerController player) => Burnt && repair != null && !LightButton.GlobalDisabled;
 
         /// <summary>Starts (or restarts) the timer.</summary>
         public void TurnOn(float seconds)

@@ -10,7 +10,8 @@ namespace Stairlight
     /// Builds the хрущёвка stairwell from primitives with PS1-style pixel textures, and maps "floor" values to positions.
     /// Floor 0 is the ground landing (1-й этаж). Each floor: landing (doors, button, lamp) →
     /// flight A on the right → mid landing with a window → flight B on the left → next landing.
-    /// The gap between the flights runs down to the basement, where the creature starts.
+    /// The gap between the flights runs down to the basement, where the creature starts. Below the ground landing,
+    /// five steps under flight B lead down to the тамбур and the street door; the basement pit is beside them, under flight A.
     /// <see cref="Building"/> (the level) sets the paint and the lamps and what is wrong with the place: rubbish on
     /// the flights, burnt buttons, burnt lamps, motion sensors instead of buttons, bells, the neighbour's keyed door.
     /// </summary>
@@ -61,6 +62,9 @@ namespace Stairlight
         float ZA1 => LandingDepth + FlightRun;
         float ChuteX => Width - 0.2f;  // garbage chute in the front right corner of the mid landings
         float ChuteZ => Depth - 0.2f;
+        const int EntrySteps = 5;      // from the тамбур up to the ground landing, the same steps as the flights
+        float EntryY => -EntrySteps * FloorHeight * 0.5f / StepsPerFlight;
+        float EntryZ => ZA0 + EntrySteps * FlightRun / StepsPerFlight;
 
         readonly List<(ApartmentDoor door, int floor)> occupied = new();
         readonly List<(Light light, int floor)> windowLights = new();
@@ -96,6 +100,9 @@ namespace Stairlight
         static readonly Color MarkerBlue = new(0.1f, 0.12f, 0.3f);
         static readonly Color MarkerBlack = new(0.04f, 0.04f, 0.05f);
         static readonly Color MarkerRed = new(0.5f, 0.05f, 0.04f);
+        static readonly Color EntranceSteel = new(2.3f, 1.55f, 1.25f); // brown hammer paint over the metal texture
+        static readonly Color StreetGlow = new(0.5f, 0.27f, 0.08f);    // the yard's sodium lamp under the street door
+        static readonly Color Cardboard = new(0.36f, 0.27f, 0.17f);
         static readonly Color[] DoorColors =
         {
             new(0.3f, 0.12f, 0.09f), new(0.22f, 0.16f, 0.12f), new(0.18f, 0.18f, 0.2f), new(0.35f, 0.24f, 0.14f),
@@ -251,7 +258,7 @@ namespace Stairlight
             BuildYard();
 
             // Floors 1–3: only sounds from below. Water drips in the basement, under the open pit.
-            var drips = SoundSpot.Create(transform, transform.TransformPoint(new Vector3(FlightBX, -FloorHeight + 0.1f, (ZA0 + ZA1) * 0.5f)),
+            var drips = SoundSpot.Create(transform, transform.TransformPoint(new Vector3((GapMin + Width) * 0.5f, -FloorHeight + 0.1f, (ZA0 + ZA1) * 0.5f)),
                                          "Basement_Drips", 11f, 0.45f, null, Sfx.Drips, 1.2f, 3.5f);
             drips.gameObject.AddComponent<AudioReverbFilter>().reverbPreset = AudioReverbPreset.StoneCorridor;
         }
@@ -359,9 +366,9 @@ namespace Stairlight
                 }
             }
 
-            if (k == 0) Rail(root, new(0f, y0, ZA0), new(GapMax, y0, ZA0));          // over the basement pit
-            else if (!top) Rail(root, new(GapMin, y0, ZA0), new(GapMax, y0, ZA0));    // across the gap
-            else Rail(root, new(GapMin, y0, ZA0), new(Width, y0, ZA0));               // top floor: nothing above
+            if (!top) Rail(root, new(GapMin, y0, ZA0), new(GapMax, y0, ZA0)); // across the gap (on the ground floor, over the pit)
+            else Rail(root, new(GapMin, y0, ZA0), new(Width, y0, ZA0));       // top floor: nothing above
+            if (k == 0) Entrance(root);
 
             var lamp = Lamp(root, k, y0, burntLamps.Contains(k));
             if (lamp.Burnt) Repairs.Add(lamp.MakeRepairable(Repair.Roll(fixRolls), durations[0]));
@@ -371,19 +378,93 @@ namespace Stairlight
             Doors(root, k, y0, rnd);
         }
 
-        /// <summary>A floor slab: whitewashed underneath, a layer of tiles on top (side by side, not over each other).</summary>
-        void SlabWithTiles(string name, Transform parent, float y, float z0, float z1)
+        /// <summary>
+        /// A floor slab: whitewashed underneath, a layer of tiles on top (side by side, not over each other). Wall to
+        /// wall unless x1 is given.
+        /// </summary>
+        void SlabWithTiles(string name, Transform parent, float y, float z0, float z1, float x0 = 0f, float? x1 = null)
         {
-            float zc = (z0 + z1) * 0.5f, depth = z1 - z0;
-            Box(name, parent, new(Width / 2, y - (Slab + TileThickness) * 0.5f, zc), new(Width, Slab - TileThickness, depth), whitewash);
-            Box(name + "_Tiles", parent, new(Width / 2, y - TileThickness * 0.5f, zc), new(Width, TileThickness, depth), tiles, true, false);
+            float zc = (z0 + z1) * 0.5f, depth = z1 - z0, xe = x1 ?? Width, xc = (x0 + xe) * 0.5f, width = xe - x0;
+            Box(name, parent, new(xc, y - (Slab + TileThickness) * 0.5f, zc), new(width, Slab - TileThickness, depth), whitewash);
+            Box(name + "_Tiles", parent, new(xc, y - TileThickness * 0.5f, zc), new(width, TileThickness, depth), tiles, true, false);
+        }
+
+        /// <summary>
+        /// The way in: steps down from the ground landing under flight B to the тамбур under the first mid landing,
+        /// the street door in the front wall below the window and the porch canopy. The basement pit stays under
+        /// flight A, behind a rail.
+        /// </summary>
+        void Entrance(Transform parent)
+        {
+            var root = Group("Entrance", parent);
+            float y = EntryY;
+            Flight("Entrance_Steps", root, FlightBX, EntryZ, y, ZA0, 0f, EntrySteps);
+            SlabWithTiles("Tambour", root, y, EntryZ, ZA1, 0f, GapMin);
+            SlabWithTiles("Tambour", root, y, ZA1, Depth);
+            Rail(root, new(GapMin, 0f, ZA0), new(GapMin, y, EntryZ));
+            Rail(root, new(GapMin, y, EntryZ), new(GapMin, y, ZA1));
+            Rail(root, new(GapMin, y, ZA1), new(Width, y, ZA1));
+            StreetDoor(root, new(Width / 2, y, Depth));
+        }
+
+        /// <summary>
+        /// The steel door with an intercom, seen from inside: brown paint, a closer, the magnetic lock and its wire,
+        /// the exit button by the latch. It stays shut. The yard's sodium light lies on the floor under it, so it
+        /// shows in the dark the way the flats' doors do; somebody put down cardboard against the snow.
+        /// </summary>
+        void StreetDoor(Transform parent, Vector3 wallPoint)
+        {
+            var t = Group("StreetDoor", parent);
+            t.localPosition = wallPoint; // local axes as the stairwell's: +z into the front wall, +x to the right from inside
+            const float w = 0.96f, h = 1.95f;
+            var paint = Mat(PixelArt.Metal, TrimTiling, EntranceSteel);
+            var steel = Lit(new Color(0.42f, 0.42f, 0.4f));
+
+            Box("Leaf", t, new(0f, h / 2 + 0.01f, -0.03f), new(w, h - 0.02f, 0.05f), paint, false);
+            Box("Frame", t, new(0f, h + 0.03f, -0.02f), new(w + 0.12f, 0.06f, 0.04f), metal, false, false);
+            Box("Jamb", t, new(-w / 2 - 0.03f, h / 2, -0.02f), new(0.06f, h + 0.06f, 0.04f), metal, false, false);
+            Box("Jamb", t, new(w / 2 + 0.03f, h / 2, -0.02f), new(0.06f, h + 0.06f, 0.04f), metal, false, false);
+
+            // A pull bar on two posts by the latch.
+            Box("Handle", t, new(w / 2 - 0.1f, 1f, -0.1f), new(0.025f, 0.32f, 0.025f), steel, false, false);
+            Box("Handle_Post", t, new(w / 2 - 0.1f, 0.88f, -0.075f), new(0.02f, 0.02f, 0.045f), steel, false, false);
+            Box("Handle_Post", t, new(w / 2 - 0.1f, 1.12f, -0.075f), new(0.02f, 0.02f, 0.045f), steel, false, false);
+
+            // The closer on the hinge side: its body on the leaf, the folded arm up to the frame.
+            Box("Closer", t, new(-w / 2 + 0.2f, h - 0.08f, -0.085f), new(0.28f, 0.065f, 0.06f), steel, false, false);
+            Vector3 spindle = new(-w / 2 + 0.3f, h - 0.04f, -0.12f), elbow = new(-w / 2 + 0.1f, h + 0.02f, -0.16f), shoe = new(-w / 2 + 0.26f, h + 0.04f, -0.05f);
+            Beam("Closer_Arm", t, spindle, elbow, 0.025f, 0.015f, metal, false);
+            Beam("Closer_Arm", t, elbow, shoe, 0.025f, 0.015f, metal, false);
+
+            // The magnetic lock under the frame by the latch, its plate on the leaf, a wire up to the ceiling.
+            Box("Maglock", t, new(w / 2 - 0.17f, h + 0.01f, -0.075f), new(0.26f, 0.05f, 0.06f), steel, false, false);
+            Box("Maglock_Plate", t, new(w / 2 - 0.17f, h - 0.035f, -0.065f), new(0.2f, 0.035f, 0.015f), metal, false, false);
+            float ceiling = FloorHeight * 0.5f - Slab - wallPoint.y;
+            Box("Maglock_Wire", t, new(w / 2 + 0.1f, (h + ceiling) * 0.5f, -0.006f), new(0.012f, ceiling - h, 0.012f), Lit(BagBlack), false, false);
+
+            // The exit button on the wall by the latch.
+            Box("ExitButton", t, new(w / 2 + 0.22f, 1.2f, -0.012f), new(0.07f, 0.11f, 0.024f), Lit(BellIvory), false, false);
+            Shape(PrimitiveType.Cylinder, t, new(w / 2 + 0.22f, 1.21f, -0.027f), new(0.04f, 0.004f, 0.04f), Lit(new Color(0.08f, 0.22f, 0.1f)))
+                .localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            Box("StreetLight", t, new(0f, 0.003f, -0.07f), new(w - 0.1f, 0.004f, 0.12f), Unlit(StreetGlow), false, false);
+            var spill = new GameObject("StreetSpill").AddComponent<Light>(); // what comes in under it, faint, on the floor and the leaf
+            spill.transform.SetParent(t, false);
+            spill.transform.localPosition = new(0f, 0.15f, -0.45f);
+            spill.type = LightType.Point;
+            spill.color = Sodium;
+            spill.range = 1.7f;
+            spill.intensity = 0.4f;
+            spill.shadows = LightShadows.None;
+            Box("Cardboard", t, new(-0.06f, 0.006f, -0.56f), new(0.74f, 0.012f, 0.52f), Mat(null, 0f, Cardboard, false, 0f, DecalBias), false, false)
+                .localRotation = Quaternion.Euler(0f, 7f, 0f);
         }
 
         /// <summary>
         /// A flight from (z0, y0) to (z1, y1): an invisible ramp to walk on, and one mesh to look at with
         /// treads and risers on top of the slab and the side under every step, so no faces lie inside others.
         /// </summary>
-        void Flight(string name, Transform parent, float x, float z0, float y0, float z1, float y1)
+        void Flight(string name, Transform parent, float x, float z0, float y0, float z1, float y1, int stepCount = 0)
         {
             Vector3 a = new(x, y0, z0), b = new(x, y1, z1);
             Vector3 dir = b - a;
@@ -392,7 +473,7 @@ namespace Stairlight
             var ramp = Box(name + "_Ramp", parent, (a + b) * 0.5f + rot * Vector3.down * (thick * 0.5f), new(FlightWidth, thick, dir.magnitude), null);
             ramp.localRotation = rot;
 
-            int n = StepsPerFlight;
+            int n = stepCount > 0 ? stepCount : StepsPerFlight;
             float rise = (y1 - y0) / n, tread = (z1 - z0) / n, sag = thick * dir.magnitude / Mathf.Abs(z1 - z0);
             float xL = x - FlightWidth / 2, xR = x + FlightWidth / 2;
             bool wallOnRight = x > Width / 2;
@@ -718,6 +799,9 @@ namespace Stairlight
             public static Band Flat(float floorY) => new(floorY, floorY, floorY + PaintHeight, floorY + PaintHeight);
             /// <summary>Along a flight: from 0.5 m below the stair line to 1.5 m above it.</summary>
             public static Band Along(float line0, float line1) => new(line0 - 0.5f, line1 - 0.5f, line0 + PaintHeight, line1 + PaintHeight);
+            /// <summary>The part of the band from t0 to t1 of its stretch (0 = start, 1 = end).</summary>
+            public Band Part(float t0, float t1) =>
+                new(Mathf.Lerp(Lo0, Lo1, t0), Mathf.Lerp(Lo0, Lo1, t1), Mathf.Lerp(Hi0, Hi1, t0), Mathf.Lerp(Hi0, Hi1, t1));
         }
 
         const int SkinWhite = 0, SkinPaint = 1, SkinLine = 2, SkinConcrete = 3;
@@ -748,19 +832,27 @@ namespace Stairlight
                 windows.Add(new(y0 + half + WindowBottom, y0 + half + WindowTop));
             }
 
+            // The тамбур under the first mid landing and the steps down to it along the left wall, painted too.
+            var hall = Band.Flat(EntryY);
+            float te = (EntryZ - ZA0) / (ZA1 - ZA0);
+            var hallMids = mids.Prepend(hall).ToList();
+            var stepsDown = flightsB.Select(b => b.Part(0f, te)).Prepend(Band.Along(0f, EntryY)).ToList();
+            var hallB = flightsB.Select(b => b.Part(te, 1f)).Prepend(hall).ToList();
+
             var m = new MeshParts(4);
             var back = new MeshParts(4);
             float w = Width, d = Depth, wx0 = w / 2 - WindowHalfWidth, wx1 = w / 2 + WindowHalfWidth;
             SkinStretch(m, back, Vector3.zero, Vector3.right, Vector3.forward, 0f, w, landings, bottom, top);                 // back wall, doors
-            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, 0f, wx0, mids, bottom, top);                   // front wall, windows
-            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx0, wx1, mids, bottom, top, windows);
-            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx1, w, mids, bottom, top);
+            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, 0f, wx0, hallMids, bottom, top);               // front wall, windows
+            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx0, wx1, hallMids, bottom, top, windows);
+            SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx1, w, hallMids, bottom, top);
             SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, 0f, ZA0, landings, bottom, top);              // left wall
-            SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, ZA0, ZA1, flightsB, bottom, top);
-            SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, ZA1, d, mids, bottom, top);
+            SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, ZA0, EntryZ, stepsDown, bottom, top);
+            SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, EntryZ, ZA1, hallB, bottom, top);
+            SkinStretch(m, back, Vector3.zero, Vector3.forward, Vector3.right, ZA1, d, hallMids, bottom, top);
             SkinStretch(m, back, new(w, 0f, 0f), Vector3.forward, Vector3.left, 0f, ZA0, landings, bottom, top);            // right wall
             SkinStretch(m, back, new(w, 0f, 0f), Vector3.forward, Vector3.left, ZA0, ZA1, flightsA, bottom, top);
-            SkinStretch(m, back, new(w, 0f, 0f), Vector3.forward, Vector3.left, ZA1, d, mids, bottom, top);
+            SkinStretch(m, back, new(w, 0f, 0f), Vector3.forward, Vector3.left, ZA1, d, hallMids, bottom, top);
             m.Build("Skin", root, new[] { whitewash, greenPaint, paintLine, concrete }, false);
             back.Build("Skin_Backstop", root, new[]
             {
@@ -799,8 +891,9 @@ namespace Stairlight
                 back.Quad(sub, a + deeper, b + deeper, c + deeper, d + deeper, normal);
             }
 
-            Piece(SkinConcrete, bottom, bottom, BasementTop, BasementTop);
-            float p0 = BasementTop, p1 = BasementTop;
+            // Bare concrete up to the basement's top, or to the first band where it starts lower (the тамбур).
+            float p0 = Mathf.Min(BasementTop, bands[0].Lo0), p1 = Mathf.Min(BasementTop, bands[0].Lo1);
+            Piece(SkinConcrete, bottom, bottom, p0, p1);
             foreach (var b in bands)
             {
                 Piece(SkinWhite, p0, p1, b.Lo0, b.Lo1);

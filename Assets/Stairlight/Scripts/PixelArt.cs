@@ -125,26 +125,40 @@ namespace Stairlight
 
         // ---------- objects (mesh UV) ----------
 
-        /// <summary>A door padded with dermantin: quilted diamonds, buttons where the stitches cross, a nailed border.</summary>
-        public static Texture2D Dermantin(Color color) => Cached("dermantin" + ColorUtility.ToHtmlStringRGB(color), () =>
+        /// <summary>
+        /// A door padded with dermantin: big quilted diamonds that bulge between the stitches (lit from above), a
+        /// button where the stitches cross, a row of upholstery nails inside the edge roll, rubbed shiny by the latch.
+        /// 37 × 85 for a 0.85 × 1.98 m leaf, diamonds 12 × 16 texels (about 28 × 37 cm); the roll itself is geometry.
+        /// </summary>
+        public static Texture2D Dermantin(Color color) => Cached("dermantin2" + ColorUtility.ToHtmlStringRGB(color), () =>
         {
-            var c = new Canvas(32, 64, color, ColorUtility.ToHtmlStringRGB(color).GetHashCode());
-            var stitch = Tint(color, 0.55f);
-            for (int y = 0; y < 64; y++)
-                for (int x = 0; x < 32; x++)
+            const int w = 37, h = 85, rim = 2;
+            const float dw = 12f, dh = 16f, cx = w * 0.5f, cy = h * 0.5f; // a crossing in the middle, on a texel centre
+            float slope = Mathf.Sqrt(1f / (dw * dw) + 1f / (dh * dh));   // a, b per texel across a stitch
+            var c = new Canvas(w, h, color, ColorUtility.ToHtmlStringRGB(color).GetHashCode());
+            var stitch = Tint(color, 0.45f);
+            var button = Tint(Brass, 0.9f);
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
                 {
-                    int a = (x + y) % 8, b = ((x - y) % 8 + 8) % 8;
-                    int d = Mathf.Min(Mathf.Min(a, 8 - a), Mathf.Min(b, 8 - b)); // to the nearest stitch
-                    if (a == 0 && b == 0) c.Set(x, y, Brass);
-                    else if (d == 0) c.Set(x, y, stitch);
-                    else c.Shade(x, y, 0.8f + 0.07f * d); // padding bulges between stitches
+                    if (x < rim || x >= w - rim || y < rim || y >= h - rim) { c.Shade(x, y, 0.6f); continue; } // under the roll
+                    float px = x + 0.5f - cx, py = y + 0.5f - cy;
+                    float a = px / dw + py / dh, b = px / dw - py / dh; // stitches where either is whole
+                    float fa = a - Mathf.Floor(a), fb = b - Mathf.Floor(b);
+                    float edge = Mathf.Min(Mathf.Min(fa, 1f - fa), Mathf.Min(fb, 1f - fb)); // 0 on a stitch, 0.5 mid-diamond
+                    float below = fa - fb; // -1 at a diamond's top corner, +1 at its bottom
+                    float ra = Mathf.Round(a), rb = Mathf.Round(b);
+                    bool atCrossing = Mathf.Abs(px - dw * (ra + rb) * 0.5f) < 0.5f && Mathf.Abs(py - dh * (ra - rb) * 0.5f) < 0.5f;
+                    if (atCrossing) c.Set(x, y, button);
+                    else if (edge / slope < 0.55f) c.Set(x, y, stitch);
+                    else c.Shade(x, y, 0.66f + 0.62f * Mathf.Sqrt(edge) - 0.14f * below);
                 }
-            c.Frame(0, 0, 32, 64, Tint(color, 0.45f));
-            c.Frame(1, 1, 30, 62, Tint(color, 0.7f));
-            for (int i = 3; i < 62; i += 4) { c.Set(2, i, Brass); c.Set(29, i, Brass); }
-            for (int i = 3; i < 30; i += 4) { c.Set(i, 2, Brass); c.Set(i, 61, Brass); }
-            c.Grain(0.04f);
-            c.Specks(10, Tint(color, 1.5f), 0.35f); // scuffs
+            for (int i = rim + 1; i < h - rim - 1; i += 3) { c.Set(rim, i, Brass); c.Set(w - 1 - rim, i, Brass); }
+            for (int i = rim + 2; i < w - rim - 1; i += 3) { c.Set(i, rim, Brass); c.Set(i, h - 1 - rim, Brass); }
+            c.Grain(0.035f);
+            c.Specks(8, Tint(color, 1.6f), 0.3f); // scuffs
+            c.Blotch(w - 6, h / 2 + 2, 5, Tint(color, 1.45f), 0.35f); // where hands reach for the handle
+            c.Blotch(w / 2, h - 5, 6, Tint(color, 0.6f), 0.3f);      // kicked shut with a boot
             return c.ToTexture("Dermantin", false);
         });
 

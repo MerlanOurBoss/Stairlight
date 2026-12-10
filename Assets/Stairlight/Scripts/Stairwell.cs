@@ -75,6 +75,7 @@ namespace Stairlight
         readonly HashSet<int> grateFloors = new();             // mid landings with a gate at the foot of the flight up
         readonly Dictionary<int, (int slot, int seed)> orderSlots = new(); // floor → which door has a parcel, and its resident's seed
         System.Random fixRolls;                                // how many tries each dead light takes
+        System.Random names, doorLooks;                        // whose name is on the wall; locks and hinges on the doors
 
         static readonly Color FramePaint = new(0.68f, 0.66f, 0.6f);
         static readonly Color PaintLine = new(0.2f, 0.09f, 0.06f);
@@ -96,6 +97,15 @@ namespace Stairlight
         static readonly Color DoorGapGlow = new(0.32f, 0.22f, 0.1f);
         static readonly Color HallGlow = new(0.42f, 0.3f, 0.16f);
         static readonly Color HomeDoorColor = new(0.45f, 0.1f, 0.08f);
+        static readonly Color HomeGlow = new(1f, 0.72f, 0.4f);        // the flat behind the last door, seen round its leaf
+        static readonly Color HomeGlowLight = new(1f, 0.7f, 0.42f);
+        const float HomeGlowIntensity = 1.2f;
+        static readonly Color DoorSteel = new(0.42f, 0.42f, 0.4f);
+        static readonly Color PlateAluminium = new(0.55f, 0.56f, 0.55f);
+        static readonly Color PeepholeDark = new(0.05f, 0.06f, 0.07f);
+        // A flat's door: the leaf stands in front of the wall, the casing round a slightly bigger opening.
+        const float LeafWidth = 0.85f, LeafHeight = 1.98f, LeafBottom = 0.015f, LeafThickness = 0.06f;
+        const float OpeningHalf = 0.445f, OpeningTop = 2.02f, CasingWidth = 0.08f;
         static readonly Color ChuteTint = new(0.8f, 0.76f, 0.7f);
         static readonly Color MarkerBlue = new(0.1f, 0.12f, 0.3f);
         static readonly Color MarkerBlack = new(0.04f, 0.04f, 0.05f);
@@ -113,6 +123,10 @@ namespace Stairlight
 
         /// <summary>Everyday marker on the flight walls. The last flight gets its own line.</summary>
         static readonly string[] Graffiti = { "ЗДЕСЬ БЫЛ ВАСЯ", "СВЕТА+ДИМА", "ЖЭК - ВОРЫ", "КИНО", "ТАНЯ ИЗ 7 КВ", "ЛЁХА 1994" };
+        /// <summary>Somebody's name and a word about her, starred out: drawn twice as often as any line above.</summary>
+        static readonly string[] GirlNames =
+            { "КАТЯ", "ЛЕНА", "НАСТЯ", "ОЛЯ", "ЮЛЯ", "МАША", "ДАША", "ИРА", "НАТАША", "АЛЁНА", "ВИКА", "КРИСТИНА", "ОКСАНА", "ЖЕНЯ" };
+        const string GirlGraffitiWord = "***ХА";
         const string LastFlightGraffiti = "НЕ БЕГИ";
 
         // Surfaces
@@ -124,7 +138,7 @@ namespace Stairlight
         Material whitewash, concrete, tiles, steps, greenPaint, paintLine, wood, metal;
 
         Material baseMat;
-        readonly Dictionary<(Texture tex, float tiling, Color tint, bool unlit, float cutoff, float bias, bool fog), Material> mats = new();
+        readonly Dictionary<(Texture tex, float tiling, Color tint, bool unlit, float cutoff, float bias, bool fog, bool affine), Material> mats = new();
 
         // ---------- queries ----------
 
@@ -252,6 +266,8 @@ namespace Stairlight
                 }
             }
             fixRolls = new System.Random(seed * 29 + 11);
+            names = new System.Random(seed * 41 + 19);   // their own sequences: they move nothing else
+            doorLooks = new System.Random(seed * 43 + 23);
             BuildShell();
             for (int k = 0; k < Floors; k++) BuildFloor(k, rnd, trouble, lightDurations);
             Neighbours(rnd);
@@ -425,6 +441,16 @@ namespace Stairlight
             Box("Jamb", t, new(-w / 2 - 0.03f, h / 2, -0.02f), new(0.06f, h + 0.06f, 0.04f), metal, false, false);
             Box("Jamb", t, new(w / 2 + 0.03f, h / 2, -0.02f), new(0.06f, h + 0.06f, 0.04f), metal, false, false);
 
+            // Two pressed panels on the leaf, three hinge knuckles on the frame, the lock cylinder over the handle.
+            var ribs = Mat(PixelArt.Metal, TrimTiling, Scale(EntranceSteel, 1.35f)); // the paint worn thin on the edges
+            PressedPanel(t, 0.52f, ribs);
+            PressedPanel(t, 1.4f, ribs);
+            foreach (float y in new[] { 0.3f, 1f, 1.7f })
+                Shape(PrimitiveType.Cylinder, t, new(-w / 2 - 0.004f, y, -0.05f), new(0.026f, 0.06f, 0.026f), steel);
+            Shape(PrimitiveType.Cylinder, t, new(w / 2 - 0.1f, 1.32f, -0.057f), new(0.045f, 0.003f, 0.045f), steel)
+                .localRotation = Quaternion.Euler(90f, 0f, 0f);
+            Box("Keyhole", t, new(w / 2 - 0.1f, 1.32f, -0.0605f), new(0.006f, 0.022f, 0.002f), Mat(null, 0f, ButtonBlack, false, 0f, DecalBias), false, false);
+
             // A pull bar on two posts by the latch.
             Box("Handle", t, new(w / 2 - 0.1f, 1f, -0.1f), new(0.025f, 0.32f, 0.025f), steel, false, false);
             Box("Handle_Post", t, new(w / 2 - 0.1f, 0.88f, -0.075f), new(0.02f, 0.02f, 0.045f), steel, false, false);
@@ -458,6 +484,16 @@ namespace Stairlight
             spill.shadows = LightShadows.None;
             Box("Cardboard", t, new(-0.06f, 0.006f, -0.56f), new(0.74f, 0.012f, 0.52f), Mat(null, 0f, Cardboard, false, 0f, DecalBias), false, false)
                 .localRotation = Quaternion.Euler(0f, 7f, 0f);
+        }
+
+        /// <summary>A raised frame pressed into the street door's leaf, 0.64 × 0.76 m, centred at height y.</summary>
+        void PressedPanel(Transform t, float y, Material paint)
+        {
+            const float hw = 0.32f, hh = 0.38f, rib = 0.03f, z = -0.059f, depth = 0.008f;
+            Box("Panel", t, new(-hw + rib / 2, y, z), new(rib, hh * 2, depth), paint, false, false);
+            Box("Panel", t, new(hw - rib / 2, y, z), new(rib, hh * 2, depth), paint, false, false);
+            Box("Panel", t, new(0f, y + hh - rib / 2, z), new(hw * 2 - rib * 2, rib, depth), paint, false, false);
+            Box("Panel", t, new(0f, y - hh + rib / 2, z), new(hw * 2 - rib * 2, rib, depth), paint, false, false);
         }
 
         /// <summary>
@@ -668,15 +704,11 @@ namespace Stairlight
             go.transform.localRotation = Quaternion.LookRotation(-inward); // local +z points into the wall
 
             var hinge = Group("Hinge", go.transform);
-            hinge.localPosition = new(-0.425f, 0f, -0.03f);
+            hinge.localPosition = new(-LeafWidth / 2, 0f, -LeafThickness / 2);
             var color = home ? HomeDoorColor : DoorColors[rnd.Next(DoorColors.Length)];
-            Cut(Box("Leaf", hinge, new(0.425f, 1f, 0f), new(0.85f, 2f, 0.06f), Mat(PixelArt.Dermantin(color))), ref leafMesh, 3, 6, 1);
-            Box("Handle", hinge, new(0.75f, 1f, -0.05f), new(0.03f, 0.12f, 0.04f), metal, false, false);
-            Stairwell.Shape(PrimitiveType.Cylinder, hinge, new(0.425f, 1.5f, -0.033f), new(0.022f, 0.004f, 0.022f), Mat(null, 0f, Brass, false, 0f, DecalBias))
-                .localRotation = Quaternion.Euler(90f, 0f, 0f); // peephole
-            Box("Frame", go.transform, new(0f, 2.04f, -0.01f), new(0.97f, 0.08f, 0.03f), wood, false, false);
-            Box("Jamb", go.transform, new(-0.46f, 1f, -0.01f), new(0.05f, 2f, 0.03f), wood, false, false);
-            Box("Jamb", go.transform, new(0.46f, 1f, -0.01f), new(0.05f, 2f, 0.03f), wood, false, false);
+            Cut(Box("Leaf", hinge, new(LeafWidth / 2, LeafBottom + LeafHeight / 2, 0f), new(LeafWidth, LeafHeight, LeafThickness),
+                    Mat(PixelArt.Dermantin(color))), ref leafMesh, 3, 6, 1);
+            Casing(go.transform);
             // 12–48 cm from the wall, clear of the light under the door; small enough that the two mats in a
             // corner (back-wall door and side-wall door) keep 5 cm apart instead of overlapping and flickering.
             bool doormat = home || rnd.NextDouble() < 0.6;
@@ -684,15 +716,20 @@ namespace Stairlight
                 Cut(Box("Doormat", go.transform, new(0f, 0.007f, -0.3f), new(0.54f, 0.014f, 0.36f),
                     Mat(PixelArt.Doormat(rnd.Next(3)), 0f, null, false, 0f, DecalBias), false, false), ref doormatMesh, 3, 1, 2);
 
-            var plate = Group("Number", hinge);
-            plate.localPosition = new(0.425f, 1.62f, -0.032f);
-            SevenSeg(plate, number.ToString(), 0.09f, 0.055f, 0.012f, Mat(null, 0f, Brass, false, 0f, DecalBias));
-
             bool ordered = orderSeed.HasValue;
             bool someoneHome = !home && rnd.NextDouble() < 0.5 && !keyed; // the neighbour who gave you the keys is away
             someoneHome |= ordered; // they are waiting for the parcel (after the roll, so the layout stays the same)
             if (someoneHome) // light leaks under the door
                 Box("LightGap", go.transform, new(0f, 0.003f, -0.06f), new(0.7f, 0.004f, 0.1f), Unlit(DoorGapGlow), false, false);
+            // A lit flat shows in the peephole too; the last door of the night glows all round.
+            var lens = home ? Mat(null, 0f, HomeGlow, true, 0f, DecalBias)
+                     : someoneHome ? Mat(null, 0f, DoorGapGlow, true, 0f, DecalBias)
+                     : Mat(null, 0f, PeepholeDark, false, 0f, DecalBias);
+            Fittings(hinge, color, number, lens);
+            // The opening behind the leaf, seen in the gap round it: dark, or the flat's light at the last door.
+            Decal("Opening", go.transform, new(0f, OpeningTop / 2, -0.002f), Vector3.forward, new(OpeningHalf * 2, OpeningTop),
+                  home ? Mat(null, 0f, HomeGlow, true, 0f, DecalBias) : Mat(null, 0f, PaintDark, false, 0f, DecalBias));
+            if (home) HomeLight(go.transform);
 
             var door = go.AddComponent<ApartmentDoor>();
             door.Setup(hinge, home, number);
@@ -738,6 +775,106 @@ namespace Stairlight
             }
             else if (someoneHome) occupied.Add((door, (number - 1) / 4)); // the TV, the dog and the quarrel stay off a parcel's door
         }
+
+        /// <summary>
+        /// The wooden наличник round a flat's door: a plank on each side and over the top, with a bead along the
+        /// opening. It stands 2 cm off the leaf, so the gap round the leaf shows what is behind it.
+        /// </summary>
+        void Casing(Transform t)
+        {
+            const float plank = CasingWidth, z = -0.01f, depth = 0.02f, bead = 0.016f;
+            float side = OpeningHalf + plank / 2, height = OpeningTop + plank;
+            Box("Casing", t, new(-side, height / 2, z), new(plank, height, depth), wood, false, false);
+            Box("Casing", t, new(side, height / 2, z), new(plank, height, depth), wood, false, false);
+            Box("Casing", t, new(0f, OpeningTop + plank / 2, z), new(OpeningHalf * 2, plank, depth), wood, false, false);
+            var beadWood = Mat(PixelArt.Wood, TrimTiling, new Color(0.7f, 0.66f, 0.62f)); // darker: the varnish gathered in the groove
+            float bz = -depth - 0.004f;
+            Box("Casing_Bead", t, new(-OpeningHalf - bead / 2, OpeningTop / 2, bz / 2), new(bead, OpeningTop, -bz), beadWood, false, false);
+            Box("Casing_Bead", t, new(OpeningHalf + bead / 2, OpeningTop / 2, bz / 2), new(bead, OpeningTop, -bz), beadWood, false, false);
+            Box("Casing_Bead", t, new(0f, OpeningTop + bead / 2, bz / 2), new(OpeningHalf * 2 + bead * 2, bead, -bz), beadWood, false, false);
+        }
+
+        /// <summary>
+        /// What is on a leaf (hinge space: x from the hinge edge, z = 0 its middle): the padded roll round the edge,
+        /// two hinge knuckles, the peephole, the number plate, a handle on its plate with the keyhole and, on most
+        /// doors, a second lock above. Brass or steel, lever or knob: drawn from their own sequence.
+        /// </summary>
+        void Fittings(Transform hinge, Color color, int number, Material lens)
+        {
+            var r = doorLooks;
+            const float w = LeafWidth, front = -LeafThickness / 2, roll = 0.04f, rollDepth = 0.016f;
+            float y0 = LeafBottom, y1 = LeafBottom + LeafHeight, cy = (y0 + y1) / 2, rz = front - rollDepth / 2;
+            var padding = Lit(Scale(color, 0.85f));
+            Box("Roll", hinge, new(roll / 2, cy, rz), new(roll, LeafHeight, rollDepth), padding, false, false);
+            Box("Roll", hinge, new(w - roll / 2, cy, rz), new(roll, LeafHeight, rollDepth), padding, false, false);
+            Box("Roll", hinge, new(w / 2, y1 - roll / 2, rz), new(w - 2 * roll, roll, rollDepth), padding, false, false);
+            Box("Roll", hinge, new(w / 2, y0 + roll / 2, rz), new(w - 2 * roll, roll, rollDepth), padding, false, false);
+
+            var steel = Lit(DoorSteel);
+            foreach (float y in new[] { y0 + 0.28f, y1 - 0.28f })
+                Shape(PrimitiveType.Cylinder, hinge, new(-0.006f, y, front + 0.012f), new(0.022f, 0.05f, 0.022f), steel); // knuckles in the gap
+
+            var fitting = r.NextDouble() < 0.55 ? Mat(null, 0f, Brass, false, 0f, DecalBias) : Mat(null, 0f, DoorSteel, false, 0f, DecalBias);
+            var slot = Mat(null, 0f, ButtonBlack, false, 0f, DecalBias);
+            Shape(PrimitiveType.Cylinder, hinge, new(w / 2, 1.5f, front - 0.003f), new(0.036f, 0.003f, 0.036f), fitting)
+                .localRotation = Quaternion.Euler(90f, 0f, 0f); // peephole ring
+            Shape(PrimitiveType.Cylinder, hinge, new(w / 2, 1.5f, front - 0.0045f), new(0.015f, 0.003f, 0.015f), lens)
+                .localRotation = Quaternion.Euler(90f, 0f, 0f);
+
+            // The number on a small plate over the peephole, dark figures on brass or aluminium.
+            string digits = number.ToString();
+            const float dh = 0.05f, dw = 0.028f;
+            var plate = Group("Number", hinge);
+            plate.localPosition = new(w / 2, 1.66f, front);
+            Box("Plate", plate, new(0f, 0f, -0.003f), new((digits.Length - 1) * dw * 1.4f + dw + 0.032f, dh + 0.028f, 0.006f),
+                Mat(null, 0f, r.NextDouble() < 0.5 ? Brass : PlateAluminium, false, 0f, DecalBias), false, false);
+            var figures = Group("Figures", plate);
+            figures.localPosition = new(0f, 0f, -0.0065f);
+            SevenSeg(figures, digits, dh, dw, 0.007f, Mat(null, 0f, PaintDark, false, 0f, DecalBias));
+
+            // The handle on the latch side, the keyhole under it; most doors have a second lock higher up.
+            float hx = w - 0.075f, hy = 1f;
+            Box("Handle_Plate", hinge, new(hx, hy, front - 0.004f), new(0.045f, 0.22f, 0.008f), fitting, false, false);
+            Box("Keyhole", hinge, new(hx, hy - 0.06f, front - 0.0085f), new(0.008f, 0.022f, 0.002f), slot, false, false);
+            if (r.NextDouble() < 0.3) // a round knob
+            {
+                Shape(PrimitiveType.Cylinder, hinge, new(hx, hy + 0.04f, front - 0.022f), new(0.022f, 0.015f, 0.022f), fitting)
+                    .localRotation = Quaternion.Euler(90f, 0f, 0f);
+                Shape(PrimitiveType.Sphere, hinge, new(hx, hy + 0.04f, front - 0.05f), new(0.055f, 0.055f, 0.04f), fitting);
+            }
+            else // a lever, pointing back to the hinge
+            {
+                Box("Handle_Neck", hinge, new(hx, hy + 0.04f, front - 0.025f), new(0.02f, 0.02f, 0.034f), fitting, false, false);
+                Box("Handle", hinge, new(hx - 0.045f, hy + 0.04f, front - 0.046f), new(0.115f, 0.022f, 0.018f), fitting, false, false)
+                    .localRotation = Quaternion.Euler(0f, 0f, -4f); // tired spring: it droops a little
+            }
+            if (r.NextDouble() < 0.7)
+            {
+                Shape(PrimitiveType.Cylinder, hinge, new(hx, hy + 0.32f, front - 0.003f), new(0.04f, 0.003f, 0.04f), fitting)
+                    .localRotation = Quaternion.Euler(90f, 0f, 0f);
+                Box("Keyhole", hinge, new(hx, hy + 0.32f, front - 0.0065f), new(0.005f, 0.018f, 0.002f), slot, false, false);
+            }
+        }
+
+        /// <summary>
+        /// The last door of the night: a warm light from the flat on the landing in front of it, breathing slowly
+        /// (<see cref="DoorGlow"/>). Not a lamp: it never holds the creature.
+        /// </summary>
+        void HomeLight(Transform t)
+        {
+            Box("LightGap", t, new(0f, 0.003f, -0.065f), new(0.82f, 0.004f, 0.11f), Mat(null, 0f, Scale(HomeGlow, 0.8f), true), false, false);
+            var glow = new GameObject("HomeGlow").AddComponent<Light>();
+            glow.transform.SetParent(t, false);
+            glow.transform.localPosition = new(0f, 0.3f, -0.6f); // low: a pool on the tiles, the leaf lit from below
+            glow.type = LightType.Point;
+            glow.color = HomeGlowLight;
+            glow.range = 2.8f;
+            glow.intensity = HomeGlowIntensity;
+            glow.shadows = LightShadows.None;
+            t.gameObject.AddComponent<DoorGlow>().Setup(glow);
+        }
+
+        static Color Scale(Color c, float k) => new(c.r * k, c.g * k, c.b * k, c.a);
 
         /// <summary>
         /// A window set into the wall: dirty glass at the back of a niche (the yard shows through it), the frame,
@@ -997,7 +1134,10 @@ namespace Stairlight
             {
                 bool last = k == Floors - 2 && flight == 1;
                 if (!last && rnd.NextDouble() < 0.45) continue;
-                string text = last ? LastFlightGraffiti : Graffiti[rnd.Next(Graffiti.Length)];
+                int line = last ? -1 : rnd.Next(Graffiti.Length + 2); // the two past the end: a girl's name
+                string text = last ? LastFlightGraffiti
+                    : line < Graffiti.Length ? Graffiti[line]
+                    : GirlNames[names.Next(GirlNames.Length)] + " " + GirlGraffitiWord;
                 var ink = last ? MarkerRed : rnd.NextDouble() < 0.5 ? MarkerBlue : MarkerBlack;
                 float f = 0.3f + (float)rnd.NextDouble() * 0.4f, texelsPerMetre = last ? 80f : 110f;
                 bool a = flight == 0;
@@ -1005,8 +1145,8 @@ namespace Stairlight
                 float y = (a ? Mathf.Lerp(y0, yMid, f) : Mathf.Lerp(yMid, yNext, f)) + 1.15f + (float)rnd.NextDouble() * 0.3f;
                 var tex = PixelArt.Graffiti(text, ink);
                 Decal("Graffiti", p, new(a ? Width - 0.01f : 0.01f, y, z), a ? Vector3.right : Vector3.left,
-                      new Vector2(tex.width, tex.height) / texelsPerMetre, Mat(tex, 0f, null, false, 0.5f, DecalBias),
-                      (float)rnd.NextDouble() * 10f - 5f);
+                      new Vector2(tex.width, tex.height) / texelsPerMetre, Mat(tex, 0f, null, false, 0.5f, DecalBias, true, false),
+                      (float)rnd.NextDouble() * 10f - 5f); // not affine: seen along the wall, it would swell as you come up to it
             }
         }
 
@@ -1170,20 +1310,21 @@ namespace Stairlight
 
         /// <summary>
         /// A PS1 material, shared by everything with the same look. tiling &gt; 0 maps the texture by world
-        /// position (repeats per metre, for boxes of any size); 0 uses the mesh UV with affine warp.
+        /// position (repeats per metre, for boxes of any size); 0 uses the mesh UV with affine warp, unless
+        /// affine is false (writing that must stay readable up close).
         /// </summary>
         public Material Mat(Texture tex, float tiling = 0f, Color? tint = null, bool unlit = false, float cutoff = 0f, float bias = 0f,
-                            bool fog = true)
+                            bool fog = true, bool affine = true)
         {
             if (tex == null) tex = Texture2D.whiteTexture;
-            var key = (tex, tiling, tint ?? Color.white, unlit, cutoff, bias, fog);
+            var key = (tex, tiling, tint ?? Color.white, unlit, cutoff, bias, fog, affine);
             if (!mats.TryGetValue(key, out var m))
             {
                 m = new Material(baseMat) { name = $"PS1_{tex.name}_{ColorUtility.ToHtmlStringRGB(key.Item3)}" };
                 m.SetTexture("_BaseMap", tex);
                 m.SetColor("_BaseColor", key.Item3);
                 m.SetFloat("_Tiling", tiling);
-                m.SetFloat("_Affine", 1f);
+                m.SetFloat("_Affine", affine ? 1f : 0f);
                 m.SetFloat("_Unlit", unlit ? 1f : 0f);
                 m.SetFloat("_Cutoff", cutoff);
                 m.SetFloat("_ZBias", bias);

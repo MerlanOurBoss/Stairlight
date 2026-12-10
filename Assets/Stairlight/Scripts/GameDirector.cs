@@ -62,8 +62,18 @@ namespace Stairlight
         [Tooltip("Секунд на один стук по перегоревшей лампе (удача — 45%): постучать быстрее, чем ковырять оплавленный контакт")]
         public float BulbTapSeconds = 1f;
         [Tooltip("Сколько секунд задвигать решётку")] public float GrateLatchSeconds = 2.5f;
-        [Tooltip("Сколько секунд своей темноты существо трясёт запертую решётку, пока не сломает")] public float GrateHoldSeconds = 6f;
+        [Tooltip("Сколько секунд своей темноты существо ломает запертую решётку: у каждой решётки своё время, от")] public float GrateBreakMinSeconds = 10f;
+        [Tooltip("...и до")] public float GrateBreakMaxSeconds = 15f;
         public float MouseSensitivity = 0.08f;
+
+        [Tooltip("Сколько посылок за подъезд можно оставить у порога, не дождавшись жильца; остальные — только в руки")]
+        public int ThresholdDrops = 1;
+
+        [Header("Ларёк")]
+        [Tooltip("Чаевые копятся в кошельке от попытки к попытке; на экране конца попытки 1 — купить спичку за столько тенге")]
+        public int MatchPrice = 1000;
+        [Tooltip("2 — купить заряд телефона за столько тенге (в подъездах с фонариком)")] public int ChargePrice = 1000;
+        [Tooltip("Сколько секунд фонарика в одном заряде")] public float ChargeSeconds = 10f;
 
         [Header("Свет и картинка")]
         [Tooltip("Вертикальное разрешение картинки (PS1: 240–360)")] public int PixelHeight = 360;
@@ -107,6 +117,10 @@ namespace Stairlight
         float phaseTime, runTime, darkTime, lastMargin = -1f, introSeconds, overlay;
         int presses, seedUsed, noises, rings, hides;
         bool showDebug, silhouetteShown, peephole, hiding;
+        // The kiosk: what this attempt took from the stock, given back unused when it ends. Bots keep out of the wallet.
+        int boughtMatches, thresholdsUsed;
+        float boughtCharge;
+        bool botRun, stockReturned;
 
         // Playtest telemetry
         static bool? askOverride; // F6 survives restarts
@@ -130,7 +144,7 @@ namespace Stairlight
         {
             Instance = this;
             if (Levels == null || Levels.Length == 0) Levels = Level.Defaults();
-            bool bot = PlaytestBot.NextRun != null;
+            bool bot = botRun = PlaytestBot.NextRun != null;
             bool title = ShowTitle && atTitle && !bot; // behind the title stands the подъезд «Продолжить» would open
             atTitle = false;
             LevelIndex = Mathf.Clamp(title ? Prefs.Last : playing ?? StartLevel - 1, 0, Levels.Length - 1);
@@ -150,7 +164,7 @@ namespace Stairlight
             foreach (var gate in Stairwell.Grates)
             {
                 gate.LatchSeconds = GrateLatchSeconds;
-                gate.HoldSeconds = GrateHoldSeconds;
+                gate.HoldSeconds = Random.Range(GrateBreakMinSeconds, Mathf.Max(GrateBreakMinSeconds, GrateBreakMaxSeconds));
             }
             silhouette = Silhouette.Build(Stairwell);
 
@@ -167,6 +181,7 @@ namespace Stairlight
             Player.CanMove = false;
             items = playerGo.AddComponent<Items>();
             items.Setup(Stairwell, Level.Matches, Level.PhoneSeconds, Stairwell.KeyDoor != null ? Stairwell.KeyDoor.Number : 0);
+            TakeStock();
             breaker = new GameObject("Breaker").AddComponent<Breaker>();
             breaker.Setup(Stairwell, Player, BreakerTripSteps, BreakerCoolPerSecond, BreakerOutSeconds);
 
@@ -204,6 +219,7 @@ namespace Stairlight
 
         void OnDestroy()
         {
+            ReturnStock(); // left mid-attempt (menu, restart, quit): what was bought and not used is not lost
             if (Instance == this) Instance = null;
             if (asking) Time.timeScale = 1f;
         }
@@ -318,6 +334,12 @@ namespace Stairlight
                     break;
                 case Phase.Caught:
                 case Phase.Home:
+                    if (AwaitsRestart && !botRun)
+                    {
+                        var pad = Gamepad.current;
+                        if (kb != null && kb.digit1Key.wasPressedThisFrame || pad != null && pad.buttonWest.wasPressedThisFrame) Buy(true);
+                        if (kb != null && kb.digit2Key.wasPressedThisFrame || pad != null && pad.buttonNorth.wasPressedThisFrame) Buy(false);
+                    }
                     bool restart = (kb != null && kb.rKey.wasPressedThisFrame)
                                    || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
                     if (AwaitsRestart && restart)
@@ -330,6 +352,9 @@ namespace Stairlight
         }
 
         // ---------- menu ----------
+
+        /// <summary>Parcels this attempt may still leave on a mat without the resident.</summary>
+        public int ThresholdsLeft => Mathf.Max(0, ThresholdDrops - thresholdsUsed);
 
         /// <summary>The pause menu may open: not on the title, not while the playtest question waits for a digit.</summary>
         public bool CanPause => Current != Phase.Title && !asking;
@@ -374,6 +399,7 @@ namespace Stairlight
         public void OnLightSwitched(int floor, int floorPresses)
         {
             presses++;
+            Creature.Wake(); // the click and the light reach the basement
             // Threat escalation: at the first light on this floor something stands by the chute above.
             int k = Mathf.Min(SilhouetteFloor - 1, Stairwell.Floors - 2);
             if (!silhouetteShown && k >= 1 && floor == k && floorPresses == 1)
@@ -432,9 +458,14 @@ namespace Stairlight
             if (order.Status == Order.State.Handed)
             {
                 items.AddTenge(order.TipTenge);
+                if (!botRun) Prefs.AddTenge(order.TipTenge); // the wallet keeps it, whatever happens next
                 order.Tip(items, Level);
             }
-            else items.Remind();
+            else
+            {
+                if (order.Status == Order.State.Left) thresholdsUsed++;
+                items.Remind();
+            }
         }
 
         /// <summary>The player came up to a parcel's door: the HUD line says which flats are still waiting.</summary>
@@ -449,9 +480,16 @@ namespace Stairlight
                 : $"Ночная смена. Последний заказ — кв. {home}, {Stairwell.Floors}-й этаж.";
             if (!string.IsNullOrEmpty(Level.Comment)) s += $"\nКомментарий: «{Level.Comment}»";
             if (Stairwell.Orders.Count > 0)
-                s += "\nПо пути: " + string.Join(", ", Stairwell.Orders.Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)"));
+                s += "\nСначала — по пути: " + Flats(Stairwell.Orders) +
+                     (ThresholdDrops <= 0 ? "\nВсе — лично в руки."
+                      : $"\nБез жильца, у порога, можно оставить {ThresholdDrops} {Plural(ThresholdDrops, "посылку", "посылки", "посылок")}, остальные — в руки.");
             return s;
         }
+
+        static string Plural(int n, string one, string few, string many) =>
+            n % 10 == 1 && n % 100 != 11 ? one : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? few : many;
+
+        static string Flats(IEnumerable<Order> orders) => string.Join(", ", orders.Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)"));
 
         /// <summary>The neighbour's keys at his door: once per level, HideSeconds behind it.</summary>
         public void OnHide(ApartmentDoor door)
@@ -538,6 +576,7 @@ namespace Stairlight
         {
             if (Current != Phase.Playing || hiding) return;
             SetPhase(Phase.Caught);
+            ReturnStock();
             items.Douse();
             LightButton.GlobalDisabled = true;
             foreach (var lamp in TimedLamp.All) lamp.TurnOff();
@@ -550,7 +589,16 @@ namespace Stairlight
         public void OnReachedHome(ApartmentDoor door)
         {
             if (Current != Phase.Playing) return;
+            var left = Stairwell.Orders.Where(o => !o.Delivered).ToList();
+            if (left.Count > 0)
+            {
+                // The last customer opens only for the courier who did the whole round.
+                Notify("Сначала посылки: " + Flats(left));
+                items.Remind();
+                return;
+            }
             SetPhase(Phase.Home);
+            ReturnStock();
             items.Douse();
             Player.CanMove = false;
             Player.CanInteract = false;
@@ -640,11 +688,53 @@ namespace Stairlight
                 Stairwell.Grates.Count(g => g.WasLatched).ToString(), F(Stairwell.Grates.Sum(g => g.Held)),
                 Stairwell.Orders.Count.ToString(), Stairwell.Orders.Count(o => o.Status == Order.State.Handed).ToString(),
                 Stairwell.Orders.Count(o => o.Status == Order.State.Left).ToString(),
-                Stairwell.Orders.Count(o => o.Status == Order.State.Missed).ToString(), items.Tenge.ToString(),
+                Stairwell.Orders.Sum(o => o.Misses).ToString(), items.Tenge.ToString(),
                 F(Stairwell.Orders.Sum(o => o.Waited)), F(Stairwell.Orders.Sum(o => o.WaitedDark)),
-                string.Join(" ", Stairwell.Orders.Select(o => F(o.AnswerSeconds))));
+                string.Join(" ", Stairwell.Orders.Select(o => F(o.AnswerSeconds))),
+                Creature.Rushes.ToString(), Creature.Pauses.ToString(),
+                botRun ? "" : Prefs.Wallet.ToString(), boughtMatches.ToString(), F(boughtCharge));
             PlaytestLog.Append(row);
             Debug.Log($"[Stairlight] Playtest: {row}\n→ {PlaytestLog.FilePath}");
+        }
+
+        // ---------- the kiosk ----------
+
+        /// <summary>What the kiosk sold for this attempt goes into the pockets; charge waits for a подъезд with a phone.</summary>
+        void TakeStock()
+        {
+            if (botRun) return;
+            boughtMatches = Prefs.StockMatches;
+            boughtCharge = Level.PhoneSeconds > 0f ? Prefs.StockCharge : 0f;
+            if (boughtMatches > 0) items.AddMatches(boughtMatches, false);
+            if (boughtCharge > 0f) items.AddCharge(boughtCharge);
+            Prefs.SetStock(0, Prefs.StockCharge - boughtCharge);
+        }
+
+        /// <summary>The attempt is over: bought matches and charge it did not use go back to the stock.</summary>
+        void ReturnStock()
+        {
+            if (botRun || stockReturned || (object)items == null) return;
+            stockReturned = true;
+            int matches = Mathf.Min(boughtMatches, items.Matches);
+            float charge = Mathf.Min(boughtCharge, items.PhoneCharge);
+            if (matches > 0 || charge > 0f) Prefs.SetStock(Prefs.StockMatches + matches, Prefs.StockCharge + charge);
+        }
+
+        void Buy(bool match)
+        {
+            if (Prefs.Buy(match ? MatchPrice : ChargePrice, match ? 1 : 0, match ? 0f : ChargeSeconds))
+                Notify(match ? "Куплена спичка" : $"Куплен заряд: +{ChargeSeconds:0} с фонарика");
+            else Notify("Не хватает чаевых");
+        }
+
+        /// <summary>The end screen's kiosk lines: the wallet, the prices, what waits for the next attempt.</summary>
+        string Kiosk()
+        {
+            if (botRun) return "";
+            string s = $"\n\nКошелёк: {Prefs.Wallet} тг.   Ларёк: 1 — спичка ({MatchPrice} тг)   2 — заряд фонарика +{ChargeSeconds:0} с ({ChargePrice} тг)";
+            if (Prefs.StockMatches > 0 || Prefs.StockCharge > 0f)
+                s += $"\nНа следующую попытку: спичек {Prefs.StockMatches}, заряд {Prefs.StockCharge:0} с";
+            return s;
         }
 
         void Notify(string text)
@@ -706,7 +796,7 @@ namespace Stairlight
                     break;
                 case Phase.Caught:
                     fade = Mathf.Clamp01(phaseTime - (CaughtTextAt - 1f));
-                    if (phaseTime > CaughtTextAt) { title = "Оно догнало."; text = Stats() + "\n\nR — ещё раз     Esc — меню"; }
+                    if (phaseTime > CaughtTextAt) { title = "Оно догнало."; text = Stats() + Kiosk() + "\n\nR — ещё раз     Esc — меню"; }
                     break;
                 case Phase.Home:
                     if (phaseTime < PeepholeAt) fade = Mathf.Clamp01(phaseTime);
@@ -715,7 +805,7 @@ namespace Stairlight
                     if (phaseTime > HomeTextAt)
                     {
                         title = LastLevel ? "Дома." : "Доставлено.";
-                        text = Stats() + (LastLevel ? "\n\nКонец.     R — сначала" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}") + "     Esc — меню";
+                        text = Stats() + Kiosk() + (LastLevel ? "\n\nКонец.     R — сначала" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}") + "     Esc — меню";
                     }
                     break;
             }
@@ -810,12 +900,13 @@ namespace Stairlight
                 $"{LevelIndex + 1}. {Level.Name}   {Current}{(hiding ? " (у соседа)" : "")}   t={runTime:0.0}s   в темноте={darkTime:0.0}s\n" +
                 $"Игрок: этаж {pf + 1f:0.00}   бег={Player.IsRunning}   слушает={Player.ListenFocus:0.00}   страх={Player.Fear:0.00}\n" +
                 $"Существо: этаж {Creature.Floor + 1f:0.00}   дистанция={Creature.Distance:0.00}   " +
-                $"идёт={Creature.IsMoving}   ускорено={Creature.IsBoosted}   назад={Creature.Retreating:0.0}\n" +
+                $"проснулось={Creature.IsAwake}   идёт={Creature.IsMoving}   ускорено={Creature.IsBoosted}   назад={Creature.Retreating:0.0}\n" +
+                $"  шаг={Creature.Pace}   опережает средний темп на {Creature.Lead:+0.00;-0.00} эт.   рывков {Creature.Rushes}, замираний {Creature.Pauses}   ярость {Creature.Rage:0.00} эт.\n" +
                 $"Лампы: {lamps}  щиток: {(Breaker.IsOut ? "ВЫБИЛО" : $"{breaker.Load:0.0}/{BreakerTripSteps:0}")} (выбивало {breaker.Trips})\n" +
                 $"Запас света у последней кнопки: {(lastMargin < 0 ? "—" : lastMargin.ToString("0.0") + " с")}";
             s += $"\nВопросы: {AskOn} (F6)   бот: F8   лог: {PlaytestLog.FilePath}";
-            GUI.Box(new Rect(10, 10, 760, 130), GUIContent.none);
-            GUI.Label(new Rect(18, 14, 750, 125), s, debugStyle);
+            GUI.Box(new Rect(10, 10, 760, 150), GUIContent.none);
+            GUI.Label(new Rect(18, 14, 750, 145), s, debugStyle);
         }
 
         void EnsureStyles()

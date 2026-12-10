@@ -3,11 +3,12 @@ using UnityEngine;
 namespace Stairlight
 {
     /// <summary>
-    /// What outlives the game, in PlayerPrefs: the settings page and how far the player got.
+    /// What outlives the game, in PlayerPrefs: the settings page, how far the player got, and the courier's wallet.
     /// </summary>
     public static class Prefs
     {
         const string VolumeKey = "volume", LookKey = "look", InvertKey = "invertY", ReachedKey = "reached", LastKey = "last";
+        const string WalletKey = "wallet", StockMatchesKey = "stockMatches", StockChargeKey = "stockCharge";
 
         static bool loaded, invertY;
         static float volume, look;
@@ -81,6 +82,36 @@ namespace Stairlight
         {
             PlayerPrefs.SetInt(ReachedKey, Mathf.Clamp(Mathf.Max(Reached, level + 2), 1, count));
             PlayerPrefs.SetInt(LastKey, (level + 1) % count);
+            PlayerPrefs.Save();
+        }
+
+        // ---------- the courier's wallet ----------
+
+        /// <summary>Tips kept from attempt to attempt, failed ones too, in tenge.</summary>
+        public static int Wallet => PlayerPrefs.GetInt(WalletKey, 0);
+        /// <summary>Bought at the kiosk and not yet used: they go into the next attempt.</summary>
+        public static int StockMatches => PlayerPrefs.GetInt(StockMatchesKey, 0);
+        public static float StockCharge => PlayerPrefs.GetFloat(StockChargeKey, 0f);
+
+        public static void AddTenge(int tenge)
+        {
+            PlayerPrefs.SetInt(WalletKey, Mathf.Max(0, Wallet + tenge));
+            PlayerPrefs.Save();
+        }
+
+        /// <summary>The kiosk: pays `price` from the wallet for matches or seconds of charge. False if it is short.</summary>
+        public static bool Buy(int price, int matches, float charge)
+        {
+            if (Wallet < price) return false;
+            PlayerPrefs.SetInt(WalletKey, Wallet - price);
+            SetStock(StockMatches + matches, StockCharge + charge);
+            return true;
+        }
+
+        public static void SetStock(int matches, float charge)
+        {
+            PlayerPrefs.SetInt(StockMatchesKey, Mathf.Max(0, matches));
+            PlayerPrefs.SetFloat(StockChargeKey, Mathf.Max(0f, charge));
             PlayerPrefs.Save();
         }
     }

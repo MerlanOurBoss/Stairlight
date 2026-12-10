@@ -6,10 +6,13 @@ namespace Stairlight
     /// <summary>
     /// A sliding lattice gate at the foot of a flight, folded against the wall for years. Climb a step past it,
     /// turn round and hold E: the rusty rollers squeal for LatchSeconds and the bolt drops. The creature cannot get
-    /// past until it has shaken the gate for HoldSeconds of its own time (it moves only in the dark, so only dark
-    /// seconds count). The rattle comes from the gate itself: for that while you know exactly where it is. Then the
-    /// bolt gives with a crash and the gate folds back, broken. An investment: a few seconds now, in the dark more
-    /// often than not, for time later, if it ever gets that close.
+    /// past until it has broken the gate, which always takes it HoldSeconds (10–15, GameDirector rolls them per gate)
+    /// of its own time: it moves only in the dark, so only dark seconds count. It rattles the lattice and throws
+    /// itself at it, harder and more often as the bolt gives; the uprights lean towards it and jump at every blow.
+    /// The noise comes from the gate itself: for that while you know exactly where it is. Then the bolt gives with
+    /// a crash heard all the way up, and the gate folds back wrecked, one upright torn off onto the landing. After it
+    /// the creature lunges up and makes up half of that time (Creature.GateRage), so a gate wins about 5–7.5 s. An
+    /// investment: a few seconds now, in the dark more often than not, for time later, if it ever gets that close.
     /// </summary>
     public class Grate : MonoBehaviour, IInteractable, IHoldTask
     {
@@ -17,7 +20,7 @@ namespace Stairlight
         public static readonly List<Grate> All = new();
 
         [Tooltip("Сколько секунд задвигать (задаёт GameDirector)")] public float LatchSeconds = 2.5f;
-        [Tooltip("Сколько секунд темноты оно трясёт решётку, пока не сломает (задаёт GameDirector)")] public float HoldSeconds = 6f;
+        [Tooltip("Сколько секунд темноты оно ломает решётку (задаёт GameDirector, у каждой решётки свои 10–15)")] public float HoldSeconds = 12f;
 
         public const float Width = 1.3f, Height = 2f;
         public const int BarCount = 11;
@@ -42,11 +45,11 @@ namespace Stairlight
 
         Transform[] bars;
         BoxCollider block;
-        AudioSource src, drag, rattle;
+        AudioSource src, drag, rattle, crash;
         PlayerController worker;
-        float shut, rattleTimer;
+        float shut, rattleTimer, hitTimer, kick, lastShake = -1f;
         bool latched, broken;
-        int lastRattle = -1;
+        int lastRattle = -1, lastHit = -1;
 
         void OnEnable() => All.Add(this);
         void OnDisable()
@@ -74,6 +77,7 @@ namespace Stairlight
             drag.clip = Sfx.GateDrag;
             drag.loop = true;
             rattle = Sfx.Make3D(gameObject, 2f, 40f, Bus.Creature); // its sound: listening clears it up, never ducks it
+            crash = Sfx.Make3D(gameObject, 6f, 60f, Bus.Creature);  // the blows and the break: heard from floors away
             Place();
         }
 
@@ -97,20 +101,35 @@ namespace Stairlight
 
         public void Begin(PlayerController player) => Interact(player);
 
-        /// <summary>The creature at the bolt, for `dt` seconds of its walking: it rattles, and after HoldSeconds it is through.</summary>
+        /// <summary>
+        /// The creature at the bolt, for `dt` seconds of its walking: it rattles the lattice and throws itself at it,
+        /// the first blow at once, then every 1.6–2.8 s and faster towards the end; after HoldSeconds it is through.
+        /// </summary>
         public void Shake(float dt)
         {
+            if (broken) return;
+            lastShake = Time.time;
             Held += dt;
+            float progress = Mathf.Clamp01(Held / HoldSeconds);
             rattleTimer -= dt;
             if (rattleTimer <= 0f)
             {
                 rattleTimer = Random.Range(0.6f, 1.3f);
                 Sfx.PlayVaried(rattle, Sfx.GateRattle, ref lastRattle, 1f, 1f, 0.1f);
             }
+            hitTimer -= dt;
+            if (hitTimer <= 0f)
+            {
+                hitTimer = Random.Range(1.6f, 2.8f) * Mathf.Lerp(1f, 0.5f, progress);
+                Sfx.PlayVaried(crash, Sfx.GateHits, ref lastHit, Mathf.Lerp(0.7f, 1f, progress), 1f, 0.08f);
+                kick = 1f;
+            }
             if (Held < HoldSeconds) return;
             broken = true;
             block.enabled = false;
-            rattle.PlayOneShot(Sfx.GateBreak, 1f);
+            crash.pitch = 1f;
+            crash.PlayOneShot(Sfx.GateBreak, 1f);
+            Wreck();
         }
 
         void Update()
@@ -121,6 +140,7 @@ namespace Stairlight
                 shut = Mathf.MoveTowards(shut, 0f, dt * 4f); // flung back along the track
                 Place();
             }
+            Strain(dt);
             if (worker == null) return;
 
             bool holding = CanLatch && worker.CanMove && worker.InteractHeld
@@ -154,6 +174,37 @@ namespace Stairlight
             if (drag != null) drag.Stop();
             if (worker != null) worker.IsBusy = false;
             worker = null;
+        }
+
+        /// <summary>
+        /// While it works at the gate the uprights lean towards it (the middle ones most, more as the bolt gives),
+        /// jump at each blow and shiver in between. Broken, they keep the pose <see cref="Wreck"/> gave them.
+        /// </summary>
+        void Strain(float dt)
+        {
+            if (broken || Held <= 0f) return;
+            bool shaking = Time.time - lastShake < 0.2f;
+            kick = Mathf.MoveTowards(kick, 0f, dt * 5f);
+            float progress = Mathf.Clamp01(Held / HoldSeconds);
+            for (int i = 0; i < bars.Length; i++)
+            {
+                float middle = Mathf.Sin(Mathf.PI * i / (bars.Length - 1));
+                float lean = (progress * 9f + kick * 5f) * middle + (shaking ? Random.Range(-0.8f, 0.8f) : 0f);
+                bars[i].localRotation = Quaternion.Euler(lean, 0f, 0f); // + leans the top towards the landing, towards it
+            }
+        }
+
+        /// <summary>
+        /// Torn open: every upright bent towards the landing and away from the wall it folds back against, and one
+        /// ripped off its rollers, lying across the tiles (the gate has no colliders but its bolt, so nothing trips).
+        /// </summary>
+        void Wreck()
+        {
+            for (int i = 0; i < bars.Length; i++)
+                bars[i].localRotation = Quaternion.Euler(Random.Range(6f, 24f), 0f, Random.Range(-9f, 0f));
+            var torn = bars[Random.Range(1, bars.Length - 1)]; // not the first, on the wall, nor the last, with the handle
+            torn.localRotation = Quaternion.Euler(0f, Random.Range(-12f, 12f), -88f); // its top along +x, out over the landing
+            torn.localPosition += new Vector3(0f, 0.012f, Random.Range(0.3f, 0.65f));
         }
 
         /// <summary>Folded: the uprights bunched against the wall; shut: spread across the flight.</summary>

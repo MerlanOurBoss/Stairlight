@@ -7,8 +7,10 @@ namespace Stairlight
     /// A parcel for this flat: the courier's orders on the way up. E at the door or its bell rings, and somebody
     /// inside gets up and comes to the door. Their steps say how long it will take: quick ones, a shuffle, a stop
     /// to look for change. While the landing's light lasts the wait is free; after that it is the creature's time.
-    /// E again leaves the parcel on the mat, with no tip. Walk off before the door opens and the order is lost.
-    /// The slow ones tip more (in tenge), and now and then a match or some phone charge.
+    /// E again leaves the parcel on the mat, with no tip, but only ThresholdDrops of them per подъезд (one): the
+    /// rest go into a hand, so the steps behind the door decide which resident is not worth the wait. Every parcel
+    /// has to go before the last customer opens. Walk off before the door opens and nobody is there: the resident shuts the door,
+    /// and you ring again. The slow ones tip more (in tenge), and now and then a match or some phone charge.
     /// The bell is noise like any other, but it does not send the creature back down: the resident expects it.
     /// </summary>
     public class Order : MonoBehaviour
@@ -25,6 +27,12 @@ namespace Stairlight
         public int Floor { get; private set; }
         public State Status { get; private set; }
         public bool Pending => Status is State.Waiting or State.Coming;
+        /// <summary>In a hand or on the mat: it counts for the shift.</summary>
+        public bool Delivered => Status is State.Handed or State.Left;
+        /// <summary>Times the resident came to the door and found nobody (telemetry).</summary>
+        public int Misses { get; private set; }
+        /// <summary>Seconds until the door opens, once rung: what the resident's steps tell a listener.</summary>
+        public float OpensIn => Status == State.Coming ? Mathf.Max(0f, AnswerSeconds - (Time.time - rungAt)) : 0f;
         /// <summary>From the bell to the door opening; decided with the layout.</summary>
         public float AnswerSeconds { get; private set; }
         public int TipTenge { get; private set; }
@@ -86,7 +94,10 @@ namespace Stairlight
         /// <summary>E at the door or the bell would ring, or (once rung) leave the parcel on the mat.</summary>
         public bool CanPress =>
             GameDirector.Instance != null && GameDirector.Instance.Current == GameDirector.Phase.Playing
-            && (Status == State.Waiting || Status == State.Coming && Time.time - rungAt > LeaveAfter);
+            && (Status == State.Waiting || CanLeave);
+
+        /// <summary>Rung, and the mat is still allowed: E puts it down and goes.</summary>
+        bool CanLeave => Status == State.Coming && Time.time - rungAt > LeaveAfter && GameDirector.Instance.ThresholdsLeft > 0;
 
         /// <summary>E at the door or the bell.</summary>
         public void Press()
@@ -94,7 +105,7 @@ namespace Stairlight
             var director = GameDirector.Instance;
             if (director == null || director.Current != GameDirector.Phase.Playing) return;
             if (Status == State.Waiting) Ring(director);
-            else if (Status == State.Coming && Time.time - rungAt > LeaveAfter) Leave(director);
+            else if (CanLeave) Leave(director);
         }
 
         void Ring(GameDirector director)
@@ -165,6 +176,11 @@ namespace Stairlight
             yield return new WaitForSeconds(0.35f);
             spill.enabled = false;
             hall.SetActive(false);
+            if (Status == State.Missed)
+            {
+                Misses++;
+                Status = State.Waiting; // the parcel is still in your hands: ring again
+            }
         }
 
         /// <summary>What the tip brings besides money: a match where there are matches, charge where there is a phone.</summary>

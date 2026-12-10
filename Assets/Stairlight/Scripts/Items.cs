@@ -225,7 +225,12 @@ namespace Stairlight
                 parts.Add(PhoneCharge > 0f ? $"Телефон: {Mathf.CeilToInt(PhoneStartPercent * PhoneCharge / PhoneCapacity)}%  [Q]" : "Телефон сел");
             if (KeysTo > 0) parts.Add($"Ключи от кв. {KeysTo}");
             var pending = orders.Where(o => o.Pending).Select(o => $"кв. {o.Number} ({o.Floor + 1} эт.)").ToList();
-            if (pending.Count > 0) parts.Add("Посылки: " + string.Join(", ", pending));
+            if (pending.Count > 0)
+            {
+                var director = GameDirector.Instance;
+                string mat = director == null ? "" : director.ThresholdsLeft > 0 ? $"  (у порога можно: {director.ThresholdsLeft})" : "  (только в руки)";
+                parts.Add("Посылки: " + string.Join(", ", pending) + mat);
+            }
             if (Tenge > 0) parts.Add($"Чаевые: {Tenge} тг");
             return string.Join("        ", parts);
         }

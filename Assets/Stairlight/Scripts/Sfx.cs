@@ -9,8 +9,8 @@ namespace Stairlight
     public static class Sfx
     {
         public static AudioClip RelayClick, ButtonClick, LampHum, RoomTone, Breath, DoorLocked, DoorSlam, TvLoop;
-        public static AudioClip MatchStrike, DoorBell, Keys, BreakerTrip, Matchbox, PanelDoor, BulbTap, GateDrag, GateBolt, GateBreak;
-        public static AudioClip[] PlayerSteps, CreatureSteps, Creaks, DogBarks, Quarrels, Drips, PlayerBreaths, Trash, Rummage, GateRattle;
+        public static AudioClip MatchStrike, DoorBell, Keys, BreakerTrip, Matchbox, PanelDoor, BulbTap, GateDrag, GateBolt, GateBreak, Sniff;
+        public static AudioClip[] PlayerSteps, CreatureSteps, Creaks, DogBarks, Quarrels, Drips, PlayerBreaths, Trash, Rummage, GateRattle, GateHits, CreatureRush;
 
         const int Rate = 44100;
         const float TwoPi = Mathf.PI * 2f;
@@ -60,6 +60,11 @@ namespace Stairlight
             GateRattle = new AudioClip[3];
             for (int i = 0; i < GateRattle.Length; i++) GateRattle[i] = BuildGateRattle(i);
             GateBreak = BuildGateBreak();
+            GateHits = new AudioClip[3]; // last: built after the rest, so their takes stay the same
+            for (int i = 0; i < GateHits.Length; i++) GateHits[i] = BuildGateHit(i);
+            CreatureRush = new AudioClip[3];
+            for (int i = 0; i < CreatureRush.Length; i++) CreatureRush[i] = BuildCreatureRush(i);
+            Sniff = BuildSniff();
         }
 
         public static AudioSource Make3D(GameObject go, float minDistance, float maxDistance, Bus bus)
@@ -219,6 +224,44 @@ namespace Stairlight
             var d = new float[n];
             for (int i = 0; i < n; i++) d[i] = a[i] + b[i] * 0.6f + c[i] * 0.3f;
             return Clip("creak_" + v, d, 0.8f);
+        }
+
+        /// <summary>
+        /// Its steps when it lunges: no drag, just the weight coming down on the next tread, quick and hard,
+        /// a scuff of the toes after. Played three or four to a second, they read as running.
+        /// </summary>
+        static AudioClip BuildCreatureRush(int v)
+        {
+            int n = S(0.3f);
+            var low = NoiseBuf(n);
+            Lowpass(low, 600f);
+            Lowpass(low, 800f);
+            var d = new float[n];
+            float f = R(58f, 72f), scuff = R(0.04f, 0.07f);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = Ring(t, f, 0.07f) + Ring(t, f * 2.3f, 0.035f) * 0.4f + low[i] * Mathf.Exp(-t / 0.045f) * 5f;
+            }
+            AddTick(d, scuff, R(0.15f, 0.3f), R(2600f, 3400f), R(1300f, 1800f));
+            return Clip("creature_rush_" + v, d, 0.95f);
+        }
+
+        /// <summary>It stops and smells the air: three short wet intakes through the nose, the last one longest.</summary>
+        static AudioClip BuildSniff()
+        {
+            int n = S(1f);
+            var air = NoiseBuf(n); Bandpass(air, 1500f, 1.4f);
+            var wet = NoiseBuf(n); Bandpass(wet, 3600f, 4f);
+            var d = new float[n];
+            (float start, float length)[] pulls = { (0f, 0.11f), (0.2f, 0.1f), (0.38f, 0.32f) };
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, env = 0f;
+                foreach (var (start, length) in pulls) env += Env(t, start, start + length);
+                d[i] = (air[i] + wet[i] * 0.4f) * env;
+            }
+            return Clip("sniff", d, 0.8f);
         }
 
         static AudioClip BuildBreath()
@@ -647,6 +690,26 @@ namespace Stairlight
                 t0 += R(0.1f, 0.2f);
             }
             return Clip("gate_rattle_" + v, d, 0.9f);
+        }
+
+        /// <summary>
+        /// Something throwing its weight against a locked gate: a dull thud through the whole lattice, the track
+        /// booming in the wall, the uprights clattering against each other after it.
+        /// </summary>
+        static AudioClip BuildGateHit(int v)
+        {
+            int n = S(1.1f);
+            var body = NoiseBuf(n); Lowpass(body, 180f); Lowpass(body, 260f);
+            var d = new float[n];
+            float f = R(150f, 190f) * (1f + 0.06f * v);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = N() * Mathf.Exp(-t / 0.003f) * 0.9f + body[i] * Mathf.Exp(-t / 0.06f) * 6f
+                     + Ring(t, f, 0.3f) * 0.9f + Ring(t, f * 2.41f, 0.16f) * 0.55f + Ring(t, f * 5.3f, 0.06f) * 0.35f;
+            }
+            for (int k = 0; k < 12; k++) AddTick(d, R(0.02f, 0.7f), R(0.15f, 0.45f), R(1800f, 3800f), R(900f, 1700f));
+            return Clip("gate_hit_" + v, d, 0.95f);
         }
 
         /// <summary>The bolt gives: a snap, bending steel, the gate flung along its track into the wall.</summary>

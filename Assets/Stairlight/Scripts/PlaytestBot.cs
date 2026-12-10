@@ -11,8 +11,12 @@ namespace Stairlight
     /// listens like Listen but runs whenever it is dark. Greedy walks and does every task on the way (an open
     /// panel, a dead light, a gate) for the same GreedyTries tries without listening (a fixed habit); Careful
     /// listens before it starts and before every try in the dark, and goes on only while the creature is far
-    /// enough. The pair measures what listening is worth. The creature plays for real; the attempt goes to
-    /// playtest.csv like any other.
+    /// enough. The pair measures what listening is worth. Parcels are a must for all: every bot rings at each
+    /// parcel's door; Greedy always waits for the hand-over (the tip), Careful waits while the creature is far
+    /// enough for the resident's steps still to come and the floor up after, the rest leave it on the mat at once.
+    /// Only ThresholdDrops parcels may go on a mat: past that, every bot waits for the hand-over. The rest spend it
+    /// on the first door; Careful keeps it for a resident it cannot afford to wait for.
+    /// The creature plays for real; the attempt goes to playtest.csv like any other.
     /// </summary>
     public class PlaytestBot : MonoBehaviour
     {
@@ -31,7 +35,7 @@ namespace Stairlight
         [Tooltip("Careful: запас, секунд хода существа, сверх попытки и пути до следующего света")] public float CarefulSpare = 1.5f;
         [Tooltip("Greedy: сколько попыток в каждой задаче (щиток, починка), не слушая")] public int GreedyTries = 4;
 
-        enum Kind { Walk, Press, Listen, Search, Fix, Latch, Home }
+        enum Kind { Walk, Press, Listen, Search, Fix, Latch, Deliver, Home }
 
         readonly struct Step
         {
@@ -84,6 +88,12 @@ namespace Stairlight
                 plan.Enqueue(new Step(Kind.Walk, new(s.Width * 0.5f - 0.3f, 0.9f)));
                 plan.Enqueue(new Step(Kind.Press, default, k + 1));
                 if (Greed) plan.Enqueue(new Step(Kind.Fix, default, k + 1)); // a burnt button or lamp here
+                var order = s.Orders.Find(o => o.Floor == k + 1);
+                if (order != null)
+                {
+                    plan.Enqueue(new Step(Kind.Walk, DoorFront(order.Door)));
+                    plan.Enqueue(new Step(Kind.Deliver, default, k + 1));
+                }
             }
             plan.Enqueue(new Step(Kind.Walk, new(s.Width - 0.62f, 0.85f)));
             plan.Enqueue(new Step(Kind.Home));
@@ -162,12 +172,62 @@ namespace Stairlight
                     Work(s.Grates.Find(x => x.Floor == step.Floor));
                     break;
 
+                case Kind.Deliver:
+                    Deliver(s.Orders.Find(o => o.Floor == step.Floor));
+                    break;
+
                 case Kind.Home:
                     Hold();
                     s.HomeDoor.Interact(player);
                     Next();
                     break;
             }
+        }
+
+        /// <summary>Where to stand for a door on a floor landing: 0.8 m out from it, into the landing (stairwell x, z).</summary>
+        Vector2 DoorFront(ApartmentDoor door)
+        {
+            Vector3 p = s.transform.InverseTransformPoint(door.transform.position);
+            Vector2 inward = p.z < 0.2f ? Vector2.up : p.x < s.Width * 0.5f ? Vector2.right : Vector2.left;
+            return new Vector2(p.x, p.z) + inward * 0.8f;
+        }
+
+        /// <summary>
+        /// A parcel's door: ring, then wait for the hand-over or leave it on the mat (see the class notes). If the
+        /// resident found nobody, the bot rings again once the door is shut.
+        /// </summary>
+        void Deliver(Order order)
+        {
+            if (order == null || order.Delivered)
+            {
+                Next();
+                return;
+            }
+            Hold();
+            Vector3 to = order.Door.transform.position + Vector3.up * 1.5f - player.Cam.transform.position;
+            player.SetLook(Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg, -Mathf.Atan2(to.y, new Vector2(to.x, to.z).magnitude) * Mathf.Rad2Deg);
+            if (order.Status == Order.State.Waiting)
+            {
+                if ((timer += Time.deltaTime) >= ReactionSeconds) order.Press();
+                return;
+            }
+            if (order.Status != Order.State.Coming || !order.CanPress) return; // no mat left: the hand-over it is
+            bool wait = Mode == Profile.Greedy || Mode == Profile.Careful && !WaitTooLong(order);
+            if (!wait) order.Press(); // on the mat
+        }
+
+        /// <summary>
+        /// Careful at a parcel's door: the resident's steps say how long until the door opens; after it the way out is
+        /// a floor up to the next light. Wait only while that still leaves CarefulSpare.
+        /// </summary>
+        bool WaitTooLong(Order order)
+        {
+            float spf = director.Level.CreatureSecondsPerFloor;
+            float lit = 0f;
+            foreach (var lamp in TimedLamp.All) if (lamp.IsLit) lit = Mathf.Max(lit, lamp.Remaining);
+            float ahead = (director.Creature.Distance - director.Creature.CanGain) * spf + lit;
+            float exit = director.Level.MotionSensors ? SensorFloor : WalkFloor;
+            return ahead - order.OpensIn < exit + CarefulSpare;
         }
 
         /// <summary>
@@ -249,7 +309,9 @@ namespace Stairlight
                        : WalkFloor * 0.5f + (task is Stash panel && s.Buttons.Exists(b => b.Floor == panel.Floor + 1 && b.Broken) ? walkOn : 0f);
             float lit = 0f;
             foreach (var lamp in TimedLamp.All) if (lamp.IsLit) lit = Mathf.Max(lit, lamp.Remaining);
-            float ahead = director.Creature.Distance * spf + lit;
+            // A perfect listener hears its gait: just after a lunge it has nothing left to gain on its average pace;
+            // stopped to sniff, it is behind and the lunge is still to come.
+            float ahead = (director.Creature.Distance - director.Creature.CanGain) * spf + lit;
             if (task is Repair && ahead < exit) return false; // it would catch you on the way: fix it or nothing
             return ahead - tryTime < exit + CarefulSpare;
         }

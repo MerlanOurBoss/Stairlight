@@ -114,5 +114,49 @@ namespace Stairlight
             PlayerPrefs.SetFloat(StockChargeKey, Mathf.Max(0f, charge));
             PlayerPrefs.Save();
         }
+
+        // ---------- the morning and the shifts ----------
+
+        const string EndingKey = "endingSeen", DayKey = "shiftDay", DayAddressesKey = "shiftDayAddresses", DayTipsKey = "shiftDayTips",
+                     BestAddressesKey = "shiftBestAddresses", BestTipsKey = "shiftBestTips";
+
+        /// <summary>The player walked out into the morning: the «Смена» mode is open, and «Утро» in the list.</summary>
+        public static bool EndingSeen
+        {
+            get => PlayerPrefs.GetInt(EndingKey, 0) == 1;
+            set
+            {
+                PlayerPrefs.SetInt(EndingKey, value ? 1 : 0);
+                PlayerPrefs.Save();
+            }
+        }
+
+        /// <summary>The best of today's shift (by its date seed), or zeros if it has not been played today.</summary>
+        public static (int addresses, int tips) DayBest(int day) =>
+            PlayerPrefs.GetInt(DayKey, 0) == day ? (PlayerPrefs.GetInt(DayAddressesKey, 0), PlayerPrefs.GetInt(DayTipsKey, 0)) : (0, 0);
+
+        /// <summary>The best of any random shift.</summary>
+        public static (int addresses, int tips) ShiftBest => (PlayerPrefs.GetInt(BestAddressesKey, 0), PlayerPrefs.GetInt(BestTipsKey, 0));
+
+        /// <summary>A shift ended: true if it beat the record it plays for (more addresses; equal ones, more tips).</summary>
+        public static bool RecordShift(bool daily, int day, int addresses, int tips)
+        {
+            var best = daily ? DayBest(day) : ShiftBest;
+            bool better = addresses > best.addresses || addresses == best.addresses && tips > best.tips;
+            if (!better) return false;
+            if (daily)
+            {
+                PlayerPrefs.SetInt(DayKey, day);
+                PlayerPrefs.SetInt(DayAddressesKey, addresses);
+                PlayerPrefs.SetInt(DayTipsKey, tips);
+            }
+            else
+            {
+                PlayerPrefs.SetInt(BestAddressesKey, addresses);
+                PlayerPrefs.SetInt(BestTipsKey, tips);
+            }
+            PlayerPrefs.Save();
+            return true;
+        }
     }
 }

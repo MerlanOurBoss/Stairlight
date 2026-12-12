@@ -15,7 +15,7 @@ namespace Stairlight
     /// </summary>
     public class GameMenu : MonoBehaviour
     {
-        enum Page { Title, Levels, Pause, Settings }
+        enum Page { Title, Levels, Pause, Settings, Shift }
 
         class Row
         {
@@ -160,7 +160,8 @@ namespace Stairlight
                     int last = Mathf.Clamp(Prefs.Last, 0, levels.Length - 1);
                     if (last > 0) Add($"Продолжить: {LevelName(last)}", () => director.Begin(last));
                     Add("Новая игра", () => director.Begin(0));
-                    if (Prefs.Reached > 1) Add("Подъезды", () => Push(Page.Levels));
+                    if (Prefs.Reached > 1 || Prefs.EndingSeen) Add("Подъезды", () => Push(Page.Levels));
+                    if (ShiftOpen) Add("Смена", () => Push(Page.Shift));
                     Add("Настройки", () => Push(Page.Settings));
                     Add("Выход", Quit);
                     break;
@@ -171,6 +172,17 @@ namespace Stairlight
                         bool open = i < Prefs.Reached;
                         Add(open ? LevelName(i) : $"{i + 1}. · · ·", () => director.Begin(n)).Enabled = open;
                     }
+                    if (Prefs.EndingSeen) Add("Утро", director.BeginMorning);
+                    Add("Назад", Back);
+                    break;
+                case Page.Shift:
+                    int today = Stairlight.Shift.DailySeed(DateTime.Now);
+                    var day = Prefs.DayBest(today);
+                    Add($"Смена дня ({Stairlight.Shift.Date(today)})", () => director.BeginShift(true)).Value =
+                        day.addresses > 0 || day.tips > 0 ? $"рекорд: {day.addresses} адр. · {day.tips} тг" : "";
+                    var best = Prefs.ShiftBest;
+                    Add("Случайная смена", () => director.BeginShift(false)).Value =
+                        best.addresses > 0 || best.tips > 0 ? $"рекорд: {best.addresses} адр. · {best.tips} тг" : "";
                     Add("Назад", Back);
                     break;
                 case Page.Pause:
@@ -193,6 +205,9 @@ namespace Stairlight
         }
 
         string LevelName(int i) => $"{i + 1}. {director.Levels[i].Name}";
+
+        /// <summary>«Смена» opens after the morning; in the editor and Development Builds, from the start.</summary>
+        static bool ShiftOpen => Prefs.EndingSeen || Debug.isDebugBuild;
 
         Row Add(string text, Action action)
         {
@@ -409,12 +424,14 @@ namespace Stairlight
                 Page.Title => "Свет в подъезде",
                 Page.Levels => "Подъезды",
                 Page.Pause => "Пауза",
+                Page.Shift => "Смена",
                 _ => "Настройки",
             };
             string sub = Top switch
             {
                 Page.Title => "Играйте в наушниках",
-                Page.Pause => LevelName(director.LevelIndex),
+                Page.Pause => director.PlaceName,
+                Page.Shift => "Адрес за адресом, пока не догонит. Чаевые за смену — счёт",
                 _ => null,
             };
             float y = view.y + view.height * 0.17f, headingH = headingStyle.fontSize * 1.6f;

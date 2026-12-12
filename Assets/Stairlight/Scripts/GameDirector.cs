@@ -14,7 +14,8 @@ namespace Stairlight
     /// Entry point of the prototype. Put it on an empty object in an empty scene: it builds
     /// the stairwell of the current level, spawns the player and the creature and runs one attempt
     /// (intro → climb → caught or home). ` (Ё) toggles the debug overlay. At the end R reloads the scene:
-    /// the same подъезд after being caught, the next one after «Дома.», the first after the last.
+    /// the same подъезд after being caught, the next one after «Доставлено.», after the last one's «Дома.» the
+    /// morning (the same house, down and out into the day: the end). «Смена» runs address after address instead.
     /// Playtest: every attempt is written to playtest.csv; F6 turns on the question "on which floor
     /// is it?" after 2 s of listening; F8 restarts with the bot (walk → listen → run → off).
     /// </summary>
@@ -89,34 +90,58 @@ namespace Stairlight
         [Tooltip("Сколько раз за попытку спрашивать")] public int MaxFloorQuestions = 3;
         [Tooltip("Не чаще, чем раз в столько секунд")] public float FloorQuestionCooldown = 20f;
 
-        public enum Phase { Title, Intro, Playing, Caught, Home }
+        /// <summary>Out: the morning's street door opened on the day.</summary>
+        public enum Phase { Title, Intro, Playing, Caught, Home, Out }
         public Phase Current { get; private set; }
+
+        /// <summary>The story's подъезды; the morning after the last one; «Смена», address after address.</summary>
+        public enum Mode { Story, Morning, Shift }
 
         public Stairwell Stairwell { get; private set; }
         public PlayerController Player { get; private set; }
         public Creature Creature { get; private set; }
         public int LevelIndex { get; private set; }
-        public Level Level => Levels[LevelIndex];
-        bool LastLevel => LevelIndex == Levels.Length - 1;
+        /// <summary>What is being played: one of Levels, the morning, or a shift's address.</summary>
+        public Level Level { get; private set; }
+        public static Mode RunMode => mode;
+        bool LastLevel => mode == Mode.Story && LevelIndex == Levels.Length - 1;
+        bool IsMorning => mode == Mode.Morning;
+
+        /// <summary>Where the player is, for the pause menu.</summary>
+        public string PlaceName => mode switch
+        {
+            Mode.Morning => "Утро",
+            Mode.Shift => $"{ShiftName}, адрес {shiftAddress}",
+            _ => $"{LevelIndex + 1}. {Level.Name}",
+        };
+
+        static string ShiftName => shiftDaily ? $"Смена дня ({Shift.Date(runSeed)})" : "Смена";
 
         /// <summary>The level being played; a scene reload (R, F8) keeps it until the director moves on.</summary>
         static int? playing;
         /// <summary>The next load opens on the title: at launch and after «Главное меню».</summary>
         static bool atTitle = true;
+        static Mode mode;
+        /// <summary>The morning: the layout seed of the night it follows. A shift: its seed (the date for the day's).</summary>
+        static int runSeed;
+        static int shiftAddress = 1, shiftTips;
+        static bool shiftDaily;
 
         // Home: the door swings, black, slam; then the landing through the peephole, where the light comes on by itself.
         const float CaughtTextAt = 5f, SlamAt = 1.3f, PeepholeAt = 2.2f, LampByItselfAt = 4.4f, HomeTextAt = 8.5f;
+        // Out: white, then black, then the last words.
+        const float WhiteSeconds = 1.8f, BlackAt = 3.5f, OutTextAt = 6f;
 
         AudioSource ambience, inside;
         Items items;
         Breaker breaker;
         GameMenu menu;
-        Silhouette silhouette;
+        Scare scare;
         LensDistortion lens;
         Texture2D peepholeMask;
         float phaseTime, runTime, darkTime, lastMargin = -1f, introSeconds, overlay;
         int presses, seedUsed, noises, rings, hides;
-        bool showDebug, silhouetteShown, peephole, hiding;
+        bool showDebug, peephole, hiding, shiftRecord;
         // The kiosk: what this attempt took from the stock, given back unused when it ends. Bots keep out of the wallet.
         int boughtMatches, thresholdsUsed;
         float boughtCharge;
@@ -138,6 +163,11 @@ namespace Stairlight
         {
             playing = null;
             atTitle = true;
+            mode = Mode.Story;
+            runSeed = 0;
+            shiftAddress = 1;
+            shiftTips = 0;
+            shiftDaily = false;
         }
 
         void Awake()
@@ -147,16 +177,29 @@ namespace Stairlight
             bool bot = botRun = PlaytestBot.NextRun != null;
             bool title = ShowTitle && atTitle && !bot; // behind the title stands the подъезд «Продолжить» would open
             atTitle = false;
+            if (title) mode = Mode.Story; // behind the title stands a подъезд of the story
             LevelIndex = Mathf.Clamp(title ? Prefs.Last : playing ?? StartLevel - 1, 0, Levels.Length - 1);
+            if (mode == Mode.Morning) LevelIndex = Levels.Length - 1;
             playing = LevelIndex;
-            introSeconds = IntroSeconds + (LevelIndex > 0 ? 1.5f : 0f); // the later ones have more to read
+            Level = mode switch
+            {
+                Mode.Morning => Level.Morning(Levels[^1]),
+                Mode.Shift => Shift.Make(runSeed, shiftAddress),
+                _ => Levels[LevelIndex],
+            };
+            introSeconds = IntroSeconds + (LevelIndex > 0 || mode != Mode.Story ? 1.5f : 0f) + (mode == Mode.Shift ? 2f : 0f); // more to read
             LightButton.GlobalDisabled = false;
             Mix.Init();
             Mix.SetListenDuck(0f); // exposed params outlive the scene: reset after a restart
             Sfx.Init();
             SetupRendering();
 
-            seedUsed = Seed != 0 ? Seed : Random.Range(1, int.MaxValue);
+            seedUsed = mode switch
+            {
+                Mode.Morning when runSeed != 0 => runSeed, // the house of the night before
+                Mode.Shift => Shift.LayoutSeed(runSeed, shiftAddress),
+                _ => Seed != 0 ? Seed : Random.Range(1, int.MaxValue),
+            };
             Stairwell = BuildStairwell(seedUsed, null, Level);
             foreach (var stash in Stairwell.Stashes) stash.SearchSeconds = StashSearchSeconds;
             foreach (var repair in Stairwell.Repairs)
@@ -166,7 +209,6 @@ namespace Stairlight
                 gate.LatchSeconds = GrateLatchSeconds;
                 gate.HoldSeconds = Random.Range(GrateBreakMinSeconds, Mathf.Max(GrateBreakMinSeconds, GrateBreakMaxSeconds));
             }
-            silhouette = Silhouette.Build(Stairwell);
 
             var playerGo = new GameObject("Player");
             playerGo.transform.position = Stairwell.SpawnPosition;
@@ -181,7 +223,8 @@ namespace Stairlight
             Player.CanMove = false;
             items = playerGo.AddComponent<Items>();
             items.Setup(Stairwell, Level.Matches, Level.PhoneSeconds, Stairwell.KeyDoor != null ? Stairwell.KeyDoor.Number : 0);
-            TakeStock();
+            if (IsMorning) stockReturned = true; // nothing to take out into the morning, nothing to give back
+            else TakeStock();
             breaker = new GameObject("Breaker").AddComponent<Breaker>();
             breaker.Setup(Stairwell, Player, BreakerTripSteps, BreakerCoolPerSecond, BreakerOutSeconds);
 
@@ -189,6 +232,7 @@ namespace Stairlight
             Creature.Init(Stairwell, Player, CreatureStartFloor, Level.CreatureSecondsPerFloor);
             Creature.Mimic = Level.Mimic;
             Creature.BlackoutSpeedMultiplier = BlackoutRush;
+            if (!IsMorning) scare = Scare.Place(this, Level.Scare, seedUsed);
 
             ambience = gameObject.AddComponent<AudioSource>();
             ambience.clip = Sfx.RoomTone;
@@ -197,6 +241,7 @@ namespace Stairlight
             ambience.volume = 0.35f;
             Mix.Route(ambience, Bus.Ambience);
             ambience.Play();
+            if (IsMorning) SetupMorning();
 
             menu = gameObject.AddComponent<GameMenu>();
             menu.Setup(this);
@@ -208,7 +253,7 @@ namespace Stairlight
             else
             {
                 SetPhase(Phase.Intro);
-                if (!bot) Prefs.Started(LevelIndex);
+                if (!bot && mode == Mode.Story) Prefs.Started(LevelIndex);
             }
             if (PlaytestBot.NextRun is PlaytestBot.Profile profile)
             {
@@ -314,7 +359,7 @@ namespace Stairlight
             Mix.SetListenDuck(Player.ListenFocus * 1.5f); // full −14 dB after 2 s of listening
 
             // Closer than FearDistance floors, the player's breathing and steps speed up. Frozen at the end.
-            float fear = Mathf.Clamp01((FearDistance - Creature.Distance) / (FearDistance - 0.4f));
+            float fear = IsMorning ? 0f : Mathf.Clamp01((FearDistance - Creature.Distance) / (FearDistance - 0.4f));
             Player.Fear = Current == Phase.Playing ? Mathf.MoveTowards(Player.Fear, fear, dt * 0.35f) : 0f;
 
             switch (Current)
@@ -323,7 +368,7 @@ namespace Stairlight
                     if (phaseTime >= introSeconds)
                     {
                         Player.CanMove = true;
-                        Creature.Active = true;
+                        Creature.Active = !IsMorning; // asleep in the basement all morning
                         SetPhase(Phase.Playing);
                     }
                     break;
@@ -334,7 +379,8 @@ namespace Stairlight
                     break;
                 case Phase.Caught:
                 case Phase.Home:
-                    if (AwaitsRestart && !botRun)
+                case Phase.Out:
+                    if (AwaitsRestart && !botRun && Current != Phase.Out)
                     {
                         var pad = Gamepad.current;
                         if (kb != null && kb.digit1Key.wasPressedThisFrame || pad != null && pad.buttonWest.wasPressedThisFrame) Buy(true);
@@ -342,11 +388,7 @@ namespace Stairlight
                     }
                     bool restart = (kb != null && kb.rKey.wasPressedThisFrame)
                                    || (Gamepad.current != null && Gamepad.current.startButton.wasPressedThisFrame);
-                    if (AwaitsRestart && restart)
-                    {
-                        if (Current == Phase.Home) playing = (LevelIndex + 1) % Levels.Length; // the next подъезд
-                        Reload();
-                    }
+                    if (AwaitsRestart && restart) Next();
                     break;
             }
         }
@@ -360,11 +402,41 @@ namespace Stairlight
         public bool CanPause => Current != Phase.Title && !asking;
 
         /// <summary>The end text is up: R / Start mean «again» (or «next»), not pause.</summary>
-        public bool AwaitsRestart => (Current == Phase.Caught && phaseTime > CaughtTextAt) || (Current == Phase.Home && phaseTime > HomeTextAt);
+        public bool AwaitsRestart => (Current == Phase.Caught && phaseTime > CaughtTextAt) || (Current == Phase.Home && phaseTime > HomeTextAt)
+                                     || (Current == Phase.Out && phaseTime > OutTextAt);
+
+        /// <summary>
+        /// R at the end: caught, the same подъезд again (a shift starts over); home, the next подъезд, the next
+        /// address, or after the last подъезд the morning; out in the morning, the title.
+        /// </summary>
+        void Next()
+        {
+            switch (Current)
+            {
+                case Phase.Out:
+                    ToTitle();
+                    return;
+                case Phase.Home when mode == Mode.Shift:
+                    shiftAddress++;
+                    break;
+                case Phase.Home when LastLevel:
+                    mode = Mode.Morning;
+                    runSeed = seedUsed;
+                    break;
+                case Phase.Home:
+                    playing = (LevelIndex + 1) % Levels.Length;
+                    break;
+                case Phase.Caught when mode == Mode.Shift:
+                    StartShift(shiftDaily, shiftDaily ? runSeed : NewShiftSeed());
+                    break;
+            }
+            Reload();
+        }
 
         /// <summary>From the title: play this подъезд. The one already standing behind the menu starts at once.</summary>
         public void Begin(int level)
         {
+            mode = Mode.Story;
             if (Current == Phase.Title && level == LevelIndex)
             {
                 menu.Close();
@@ -376,12 +448,43 @@ namespace Stairlight
             Reload();
         }
 
-        /// <summary>The same подъезд from the start, new layout.</summary>
-        public void Restart() => Reload();
+        /// <summary>The same подъезд from the start, new layout; a shift from its first address; the same morning.</summary>
+        public void Restart()
+        {
+            if (mode == Mode.Shift) StartShift(shiftDaily, runSeed);
+            Reload();
+        }
+
+        /// <summary>From the menu: the morning after the last подъезд (in a house of its own).</summary>
+        public void BeginMorning()
+        {
+            mode = Mode.Morning;
+            runSeed = Random.Range(1, int.MaxValue);
+            Reload();
+        }
+
+        /// <summary>From the menu: today's shift (the same for everyone today) or a random one.</summary>
+        public void BeginShift(bool daily)
+        {
+            StartShift(daily, daily ? Shift.DailySeed(System.DateTime.Now) : NewShiftSeed());
+            Reload();
+        }
+
+        static int NewShiftSeed() => Random.Range(1, 1000000);
+
+        static void StartShift(bool daily, int seed)
+        {
+            mode = Mode.Shift;
+            shiftDaily = daily;
+            runSeed = seed;
+            shiftAddress = 1;
+            shiftTips = 0;
+        }
 
         public void ToTitle()
         {
             atTitle = true;
+            mode = Mode.Story;
             Reload();
         }
 
@@ -399,15 +502,8 @@ namespace Stairlight
         public void OnLightSwitched(int floor, int floorPresses)
         {
             presses++;
-            Creature.Wake(); // the click and the light reach the basement
-            // Threat escalation: at the first light on this floor something stands by the chute above.
-            int k = Mathf.Min(SilhouetteFloor - 1, Stairwell.Floors - 2);
-            if (!silhouetteShown && k >= 1 && floor == k && floorPresses == 1)
-            {
-                silhouetteShown = true;
-                silhouette.Show(Stairwell.ChuteSpot(k), Stairwell.transform.rotation * Quaternion.LookRotation(Vector3.back),
-                                Stairwell.Lamps[k], Player);
-            }
+            if (!IsMorning) Creature.Wake(); // the click and the light reach the basement; in the morning it sleeps on
+            if (scare != null) scare.OnLight(floor, floorPresses);
 
             if (floorPresses != 1) return;
             if (floor > 0)
@@ -474,7 +570,12 @@ namespace Stairlight
         /// <summary>The line above the level's own intro: the courier's last order, and the parcels on the way.</summary>
         string Briefing()
         {
+            if (IsMorning) return "";
             int home = Stairwell.HomeDoor != null ? Stairwell.HomeDoor.Number : 0;
+            if (mode == Mode.Shift)
+                return $"{Level.Name}. {ShiftName}, чаевые за смену: {shiftTips} тг.\nПоследний заказ — кв. {home}, {Stairwell.Floors}-й этаж." +
+                       (string.IsNullOrEmpty(Level.Comment) ? "" : $"\nКомментарий: «{Level.Comment}»") +
+                       (Stairwell.Orders.Count > 0 ? "\nСначала — по пути: " + Flats(Stairwell.Orders) : "");
             string s = LastLevel
                 ? $"Последний заказ смены — кв. {home}, {Stairwell.Floors}-й этаж.\nВы ничего не заказывали." // the level's intro says whose flat it is
                 : $"Ночная смена. Последний заказ — кв. {home}, {Stairwell.Floors}-й этаж.";
@@ -582,6 +683,11 @@ namespace Stairlight
             foreach (var lamp in TimedLamp.All) lamp.TurnOff();
             Player.CanMove = false;
             Creature.Finale();
+            if (mode == Mode.Shift)
+            {
+                shiftTips += items.Tenge;
+                if (!botRun) shiftRecord = Prefs.RecordShift(shiftDaily, runSeed, shiftAddress - 1, shiftTips);
+            }
             Debug.Log("[Stairlight] Caught. " + Stats().Replace('\n', ' '));
             LogAttempt("догнало");
         }
@@ -589,6 +695,11 @@ namespace Stairlight
         public void OnReachedHome(ApartmentDoor door)
         {
             if (Current != Phase.Playing) return;
+            if (IsMorning)
+            {
+                Notify("Смена в девять. Вниз.");
+                return;
+            }
             var left = Stairwell.Orders.Where(o => !o.Delivered).ToList();
             if (left.Count > 0)
             {
@@ -606,7 +717,8 @@ namespace Stairlight
             door.Open();
             if (!LastLevel) Notify("— Заходите, быстро."); // the last customer was waiting at the door and knows why
             StartCoroutine(HomeSequence(door));
-            if (!BotPlaying) Prefs.Finished(LevelIndex, Levels.Length);
+            if (mode == Mode.Shift) shiftTips += items.Tenge;
+            else if (!BotPlaying) Prefs.Finished(LevelIndex, Levels.Length);
             Debug.Log("[Stairlight] Home. " + Stats().Replace('\n', ' '));
             LogAttempt("дома");
         }
@@ -668,7 +780,7 @@ namespace Stairlight
 
         void LogAttempt(string outcome)
         {
-            if (logged) return;
+            if (logged || IsMorning) return;
             logged = true;
             var bot = GetComponent<PlaytestBot>();
             string F(float v) => v.ToString("0.0", CultureInfo.InvariantCulture);
@@ -681,7 +793,8 @@ namespace Stairlight
                 minDistance < float.MaxValue ? F(minDistance) : "", listens.ToString(), F(listenTime), F(runningTime), Player.Trips.ToString(),
                 rightAnswers.ToString(), answers.Count.ToString(), string.Join(" ", answers),
                 List(LightDurations), F(Level.CreatureSecondsPerFloor), F(RunStepLightCost), seedUsed.ToString(),
-                $"{LevelIndex + 1} {Level.Name}", noises.ToString(), rings.ToString(), hides.ToString(),
+                mode == Mode.Shift ? $"смена {runSeed}/{shiftAddress} {Level.Name}" : $"{LevelIndex + 1} {Level.Name}",
+                noises.ToString(), rings.ToString(), hides.ToString(),
                 items.Matches.ToString(), F(items.PhoneCharge), breaker.Trips.ToString(),
                 items.Found.ToString(), F(rummageTime), F(rummageDark), stashListens.ToString(),
                 Stairwell.Repairs.Count(r => !r.IsBroken).ToString(), F(Stairwell.Repairs.Sum(r => r.WorkSeconds)),
@@ -692,7 +805,9 @@ namespace Stairlight
                 F(Stairwell.Orders.Sum(o => o.Waited)), F(Stairwell.Orders.Sum(o => o.WaitedDark)),
                 string.Join(" ", Stairwell.Orders.Select(o => F(o.AnswerSeconds))),
                 Creature.Rushes.ToString(), Creature.Pauses.ToString(),
-                botRun ? "" : Prefs.Wallet.ToString(), boughtMatches.ToString(), F(boughtCharge));
+                botRun ? "" : Prefs.Wallet.ToString(), boughtMatches.ToString(), F(boughtCharge),
+                Stairwell.Lift != null ? Stairwell.Lift.Rides.ToString() : "", Stairwell.Lift != null ? Stairwell.Lift.Stucks.ToString() : "",
+                scare != null ? Level.Scare.ToString() : "");
             PlaytestLog.Append(row);
             Debug.Log($"[Stairlight] Playtest: {row}\n→ {PlaytestLog.FilePath}");
         }
@@ -755,6 +870,111 @@ namespace Stairlight
             Stairwell.Lamps[Stairwell.Lamps.Count - 1].TurnOn(10f);
         }
 
+        // ---------- the morning ----------
+
+        /// <summary>
+        /// Out of the flat at the top, the door shut behind you, grey day in the windows. Nothing is wrong on the stairs
+        /// this time; somebody goes down ahead of you; the yard is awake. Near the bottom, from the basement, it breathes.
+        /// </summary>
+        void SetupMorning()
+        {
+            var home = Stairwell.HomeDoor;
+            if (home != null)
+            {
+                Vector3 outward = -home.transform.forward;
+                Player.PlaceAt(home.transform.position + outward * 0.8f + Vector3.up * 0.05f, Quaternion.LookRotation(outward).eulerAngles.y);
+                home.Slam(0.3f);
+            }
+            Stairwell.Dawn(new Color(0.46f, 0.5f, 0.56f));
+            var ambient = new Color(0.075f, 0.08f, 0.09f);
+            RenderSettings.ambientLight = ambient;
+            var sh = new SphericalHarmonicsL2();
+            sh.AddAmbientLight(ambient);
+            RenderSettings.ambientProbe = sh;
+            RenderSettings.fogColor = new Color(0.1f, 0.105f, 0.115f);
+            RenderSettings.fogDensity = FogDensity * 0.6f;
+            StreetExit.Add(Stairwell.ExitDoor);
+            StartCoroutine(MorningLife());
+            StartCoroutine(Yard());
+        }
+
+        IEnumerator MorningLife()
+        {
+            var go = new GameObject("Neighbour_Leaving");
+            var src = Sfx.Make3D(go, 1f, 18f, Bus.World);
+            while (Current != Phase.Playing) yield return null;
+            yield return new WaitForSeconds(3f);
+            // A door two floors down, a key in its lock, and somebody's steps going down to work ahead of you.
+            float f = Mathf.Max(1f, Stairwell.Floors - 3);
+            go.transform.position = Stairwell.PathPoint(f) + Vector3.down * 0.5f;
+            src.PlayOneShot(Sfx.DoorSlam, 0.45f);
+            yield return new WaitForSeconds(0.7f);
+            src.PlayOneShot(Sfx.DoorLocked, 0.35f);
+            yield return new WaitForSeconds(1.2f);
+            int last = 0;
+            while (f > 0.05f && Current == Phase.Playing)
+            {
+                f -= 0.085f;
+                go.transform.position = Stairwell.PathPoint(f) + Vector3.down * 0.9f;
+                Sfx.PlayVaried(src, Sfx.PlayerSteps, ref last, 0.45f, 0.94f, 0.05f);
+                yield return new WaitForSeconds(0.52f);
+            }
+            if (Current != Phase.Playing) yield break;
+            go.transform.position = Stairwell.ExitDoor.position + Vector3.up * 1.2f;
+            src.PlayOneShot(Sfx.ExitBuzz, 0.6f);
+            yield return new WaitForSeconds(1.4f);
+            src.PlayOneShot(Sfx.DoorSlam, 0.55f);
+
+            // It is still down there. It never woke up.
+            while (Current == Phase.Playing && Stairwell.FloorAt(Player.transform.position.y) > 0.6f) yield return null;
+            if (Current != Phase.Playing) yield break;
+            yield return new WaitForSeconds(1.5f);
+            go.transform.position = Stairwell.transform.TransformPoint(new Vector3(Stairwell.Width * 0.5f, -Stairwell.FloorHeight + 0.8f, Stairwell.LandingDepth));
+            src.pitch = 0.92f;
+            src.PlayOneShot(Sfx.Sniff, 0.5f);
+            yield return new WaitForSeconds(2.2f);
+            src.PlayOneShot(Sfx.Breath, 0.35f);
+        }
+
+        /// <summary>The day outside, through the glass: a car going past, the crows.</summary>
+        IEnumerator Yard()
+        {
+            var src = Sfx.Make3D(new GameObject("Yard_Sounds"), 4f, 40f, Bus.Ambience);
+            src.transform.SetParent(transform);
+            while (true)
+            {
+                yield return new WaitForSeconds(Random.Range(5f, 12f));
+                float f = Mathf.Max(0f, Stairwell.FloorAt(Player.transform.position.y));
+                src.transform.position = Stairwell.transform.TransformPoint(
+                    new Vector3(Stairwell.Width * 0.5f + Random.Range(-6f, 6f), f * Stairwell.FloorHeight + 1.5f, Stairwell.LandingDepth + 2.4f + Stairwell.MidDepth + 6f));
+                var clip = Random.value < 0.45f ? Sfx.Traffic : Sfx.Crows[Random.Range(0, Sfx.Crows.Length)];
+                src.PlayOneShot(clip, Random.Range(0.4f, 0.6f));
+            }
+        }
+
+        /// <summary>The street door opened on the morning: white, and the end.</summary>
+        public void OnLeftBuilding()
+        {
+            if (Current != Phase.Playing || !IsMorning) return;
+            SetPhase(Phase.Out);
+            Player.CanMove = false;
+            Player.CanInteract = false;
+            if (!botRun) Prefs.EndingSeen = true;
+            Debug.Log("[Stairlight] Morning: out.");
+        }
+
+        /// <summary>The caught screen of a shift: how far it went, and the record it plays for.</summary>
+        string ShiftOver()
+        {
+            int done = shiftAddress - 1;
+            var best = shiftDaily ? Prefs.DayBest(runSeed) : Prefs.ShiftBest;
+            string s = $"\n\nСмена окончена. Адресов сдано: {done} · чаевые за смену: {shiftTips} тг";
+            if (botRun) return s;
+            if (shiftRecord) s += shiftDaily ? "\nРекорд дня!" : "\nРекорд!";
+            else if (best.addresses > 0 || best.tips > 0) s += $"\n{(shiftDaily ? "Рекорд дня" : "Рекорд")}: {best.addresses} адр. · {best.tips} тг";
+            return s;
+        }
+
         void LookThroughPeephole(ApartmentDoor door)
         {
             Player.enabled = false; // stop the controller driving the camera; the listener moves with it
@@ -791,12 +1011,24 @@ namespace Stairlight
             {
                 case Phase.Intro:
                     fade = Mathf.Clamp01(introSeconds - phaseTime);
-                    title = LevelIndex == 0 ? "Свет в подъезде" : $"{LevelIndex + 1}. {Level.Name}";
-                    text = Briefing() + (string.IsNullOrEmpty(Level.Intro) ? "" : "\n\n" + Level.Intro);
+                    title = mode switch
+                    {
+                        Mode.Morning => "Утро",
+                        Mode.Shift => $"Адрес {shiftAddress}",
+                        _ => LevelIndex == 0 ? "Свет в подъезде" : $"{LevelIndex + 1}. {Level.Name}",
+                    };
+                    string brief = Briefing();
+                    text = brief + (string.IsNullOrEmpty(Level.Intro) ? "" : (brief.Length > 0 ? "\n\n" : "") + Level.Intro);
                     break;
                 case Phase.Caught:
                     fade = Mathf.Clamp01(phaseTime - (CaughtTextAt - 1f));
-                    if (phaseTime > CaughtTextAt) { title = "Оно догнало."; text = Stats() + Kiosk() + "\n\nR — ещё раз     Esc — меню"; }
+                    if (phaseTime > CaughtTextAt)
+                    {
+                        title = "Оно догнало.";
+                        text = mode == Mode.Shift
+                            ? Stats() + ShiftOver() + Kiosk() + (shiftDaily ? "\n\nR — смена дня заново" : "\n\nR — новая смена") + "     Esc — меню"
+                            : Stats() + Kiosk() + "\n\nR — ещё раз     Esc — меню";
+                    }
                     break;
                 case Phase.Home:
                     if (phaseTime < PeepholeAt) fade = Mathf.Clamp01(phaseTime);
@@ -805,7 +1037,18 @@ namespace Stairlight
                     if (phaseTime > HomeTextAt)
                     {
                         title = LastLevel ? "Дома." : "Доставлено.";
-                        text = Stats() + Kiosk() + (LastLevel ? "\n\nКонец.     R — сначала" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}") + "     Esc — меню";
+                        string next = mode == Mode.Shift ? $"\n\nАдрес сдан. Чаевые за смену: {shiftTips} тг\n\nR — следующий адрес"
+                                    : LastLevel ? "\n\nR — утро" : $"\n\nR — дальше: {Levels[LevelIndex + 1].Name}";
+                        text = Stats() + Kiosk() + next + "     Esc — меню";
+                    }
+                    break;
+                case Phase.Out:
+                    fade = Mathf.Clamp01(phaseTime / WhiteSeconds);
+                    if (phaseTime > OutTextAt)
+                    {
+                        title = "Конец.";
+                        text = $"Ночная смена позади: {Levels.Length} подъездов. В кошельке {Prefs.Wallet} тг.\n\n" +
+                               "Открыт режим «Смена»: адрес за адресом, пока не догонит. Каждый день — своя смена дня.\n\nR — главное меню";
                     }
                     break;
             }
@@ -814,7 +1057,8 @@ namespace Stairlight
             if (peephole && fade < 1f) DrawPeephole();
             if (fade > 0f)
             {
-                GUI.color = new Color(0f, 0f, 0f, fade);
+                var shade = Current == Phase.Out ? Color.Lerp(new Color(0.95f, 0.95f, 0.92f), Color.black, Mathf.Clamp01((phaseTime - BlackAt) / 2f)) : Color.black;
+                GUI.color = new Color(shade.r, shade.g, shade.b, fade);
                 GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
                 GUI.color = Color.white;
             }
@@ -897,7 +1141,7 @@ namespace Stairlight
             var lamps = "";
             foreach (var l in Stairwell.Lamps) lamps += l.Burnt ? $"{l.Floor + 1}:x  " : l.IsLit ? $"{l.Floor + 1}:{l.Remaining:0.0}  " : $"{l.Floor + 1}:—  ";
             string s =
-                $"{LevelIndex + 1}. {Level.Name}   {Current}{(hiding ? " (у соседа)" : "")}   t={runTime:0.0}s   в темноте={darkTime:0.0}s\n" +
+                $"{PlaceName}   {Current}{(hiding ? " (у соседа)" : "")}   t={runTime:0.0}s   в темноте={darkTime:0.0}s\n" +
                 $"Игрок: этаж {pf + 1f:0.00}   бег={Player.IsRunning}   слушает={Player.ListenFocus:0.00}   страх={Player.Fear:0.00}\n" +
                 $"Существо: этаж {Creature.Floor + 1f:0.00}   дистанция={Creature.Distance:0.00}   " +
                 $"проснулось={Creature.IsAwake}   идёт={Creature.IsMoving}   ускорено={Creature.IsBoosted}   назад={Creature.Retreating:0.0}\n" +

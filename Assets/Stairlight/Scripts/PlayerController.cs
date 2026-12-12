@@ -58,6 +58,8 @@ namespace Stairlight
 
         [HideInInspector] public bool CanMove = true;
         [HideInInspector] public bool CanInteract = true;
+        /// <summary>In a lift that is moving or stuck (set by the <see cref="Lift"/>): the feet stay put, the head and the ears still work.</summary>
+        [System.NonSerialized] public bool Riding;
         /// <summary>0..1, how close it is (set by the director). Breathing and steps quicken and cover its sounds.</summary>
         [HideInInspector] public float Fear;
 
@@ -95,6 +97,14 @@ namespace Stairlight
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             Cam.transform.SetLocalPositionAndRotation(new Vector3(0f, EyeHeight, 0f), Quaternion.identity);
             Cam.fieldOfView = BaseFov;
+        }
+
+        /// <summary>Held where what the player stands on puts them (the lift's cabin), keeping the look.</summary>
+        public void Pin(Vector3 position)
+        {
+            cc.enabled = false;
+            transform.position = position;
+            cc.enabled = true;
         }
 
         /// <summary>Turns the head (for the playtest bot).</summary>
@@ -198,7 +208,7 @@ namespace Stairlight
 
             // Move
             if (tripTimer > 0f) tripTimer -= dt;
-            Vector2 input = CanMove && !IsListening && !IsTripped && !IsRummaging && !IsBusy
+            Vector2 input = CanMove && !IsListening && !IsTripped && !IsRummaging && !IsBusy && !Riding
                 ? Vector2.ClampMagnitude(BotMove ?? move.ReadValue<Vector2>(), 1f) : Vector2.zero;
             bool wantsRun = input.sqrMagnitude > 0.04f && (run.IsPressed() || BotRun);
             Vector3 target = (transform.right * input.x + transform.forward * input.y) * (wantsRun ? RunSpeed : WalkSpeed);
@@ -251,6 +261,13 @@ namespace Stairlight
             int mask = ~(1 << IgnoreRaycastLayer);
             at = null;
             IInteractable best = null;
+            // Exactly where the eyes point first: small things side by side (the lift's panel) need it.
+            if (Physics.Raycast(origin, fwd, out var exact, InteractDistance, mask, QueryTriggerInteraction.Collide)
+                && exact.collider.GetComponentInParent<IInteractable>() is { } aimed)
+            {
+                at = exact.collider;
+                return aimed;
+            }
             if (Physics.SphereCast(origin, 0.1f, fwd, out var hit, InteractDistance, mask, QueryTriggerInteraction.Collide))
             {
                 best = hit.collider.GetComponentInParent<IInteractable>();

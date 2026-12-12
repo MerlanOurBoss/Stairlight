@@ -14,6 +14,8 @@ namespace Stairlight
     /// five steps under flight B lead down to the тамбур and the street door; the basement pit is beside them, under flight A.
     /// <see cref="Building"/> (the level) sets the paint and the lamps and what is wrong with the place: rubbish on
     /// the flights, burnt buttons, burnt lamps, motion sensors instead of buttons, bells, the neighbour's keyed door.
+    /// With a lift (Level.Elevator) the back wall is a partition with a doorway, the lift hall behind it (Stairwell.Lift.cs);
+    /// in the общага (Level.Corridor) the landing runs on into a corridor with rooms (Stairwell.Corridor.cs).
     /// </summary>
     public partial class Stairwell : MonoBehaviour
     {
@@ -49,9 +51,16 @@ namespace Stairlight
         public ApartmentDoor HomeDoor { get; private set; }
         /// <summary>The neighbour's door the player has keys to, or null.</summary>
         public ApartmentDoor KeyDoor { get; private set; }
+        /// <summary>Every flat's door, from the bottom; a door's floor is FloorOf(Number).</summary>
+        public readonly List<ApartmentDoor> AllDoors = new();
+        /// <summary>The lift (Level.Elevator), or null.</summary>
+        public Lift Lift { get; private set; }
+        /// <summary>Doors with somebody home (light under them) and no sound behind them: no parcel, no TV, dog or quarrel.</summary>
+        public IEnumerable<ApartmentDoor> QuietLitDoors => occupied.Select(o => o.door).Where(d => !sounding.Contains(d));
 
         public Vector3 SpawnPosition => transform.TransformPoint(new Vector3(Width * 0.5f, 0.05f, LandingDepth * 0.7f));
-        public float SpawnYaw => 180f; // facing the back wall with the button
+        /// <summary>Facing the back wall with the button, or the way into the lift hall; in the corridor, half turned to the button.</summary>
+        public float SpawnYaw => Dorm ? 125f : 180f;
 
         float Depth => LandingDepth + FlightRun + MidDepth;
         float GapMin => FlightWidth;
@@ -67,6 +76,7 @@ namespace Stairlight
         float EntryZ => ZA0 + EntrySteps * FlightRun / StepsPerFlight;
 
         readonly List<(ApartmentDoor door, int floor)> occupied = new();
+        readonly HashSet<ApartmentDoor> sounding = new();
         readonly List<(Light light, int floor)> windowLights = new();
         HashSet<int> brokenButtons = new(), burntLamps = new();
         int keyFloor = -1, keySlot;
@@ -232,8 +242,9 @@ namespace Stairlight
             if (Building.NeighbourKeys && Floors >= 4)
             {
                 keyFloor = trouble.Next(Mathf.Max(1, Floors / 3), Mathf.Max(2, Floors * 2 / 3));
-                keySlot = trouble.Next(4);
+                keySlot = trouble.Next(DoorsPerFloor);
                 keyWorse = trouble.NextDouble() < 0.35;
+                if (Building.Elevator && keySlot == LiftSlot) keySlot = 2; // after the rolls: nothing else moves
             }
             // Open panels: their own sequence too, so adding them moves nothing else. Never the first mid landing
             // (mailboxes there) and there is none above the top floor.
@@ -260,8 +271,8 @@ namespace Stairlight
                 var r = new System.Random(seed * 37 + 13);
                 foreach (int k in Enumerable.Range(1, Mathf.Max(0, Floors - 2)).OrderBy(_ => r.Next()).Take(Building.Orders).ToList())
                 {
-                    int slot = r.Next(4);
-                    if (k == keyFloor && slot == keySlot) slot = (slot + 1) % 4;
+                    int slot = r.Next(DoorsPerFloor);
+                    while (k == keyFloor && slot == keySlot || Building.Elevator && slot == LiftSlot) slot = (slot + 1) % DoorsPerFloor;
                     orderSlots[k] = (slot, r.Next());
                 }
             }
@@ -272,6 +283,7 @@ namespace Stairlight
             for (int k = 0; k < Floors; k++) BuildFloor(k, rnd, trouble, lightDurations);
             Neighbours(rnd);
             BuildYard();
+            if (Building.Elevator) Lift = BuildLift(new System.Random(seed * 47 + 29));
 
             // Floors 1–3: only sounds from below. Water drips in the basement, under the open pit.
             var drips = SoundSpot.Create(transform, transform.TransformPoint(new Vector3((GapMin + Width) * 0.5f, -FloorHeight + 0.1f, (ZA0 + ZA1) * 0.5f)),
@@ -303,7 +315,9 @@ namespace Stairlight
             var cam = Camera.main;
             if (cam == null) return;
             float f = FloorAt(cam.transform.position.y);
-            foreach (var (light, floor) in windowLights) light.enabled = Mathf.Abs(floor + 0.5f - f) < 3f;
+            foreach (var (light, floor) in windowLights) light.enabled = Mathf.Abs(floor + 0.5f - f) < 3f && !dawn;
+            // A lift hall or a corridor shows to eyes from its floor up to halfway along the flight to the next one.
+            foreach (var lamp in Lamps) lamp.HallNear = f > lamp.Floor - 0.05f && f < lamp.Floor + 1.4f;
         }
 
         /// <summary>
@@ -321,6 +335,7 @@ namespace Stairlight
                 var (door, floor) = pool[i];
                 pool.RemoveAt(i);
                 if (!usedFloors.Add(floor) && pool.Count >= 3 - placed) continue; // one per floor while there is choice
+                sounding.Add(door);
                 var t = door.transform;
                 Vector3 behind = t.position + Vector3.up * 1.2f + t.forward * 0.3f; // local +z points into the flat
                 switch (placed++)
@@ -342,12 +357,17 @@ namespace Stairlight
             float h = top - bottom, cy = (top + bottom) * 0.5f;
             float d = Depth, w = Width, t = Wall;
             // The walls only collide; what you see is the skin, whitewash and paint in a single layer.
-            Box("Wall_Left", root, new(-t / 2, cy, d / 2), new(t, h, d + 2 * t), null);
-            Box("Wall_Right", root, new(w + t / 2, cy, d / 2), new(t, h, d + 2 * t), null);
-            Box("Wall_Back", root, new(w / 2, cy, -t / 2), new(w, h, t), null);
+            if (Building.Elevator) HallWalls(root, bottom, top);
+            else
+            {
+                float zc = (BackZ + d) / 2, length = d - BackZ + 2 * t;
+                Box("Wall_Left", root, new(-t / 2, cy, zc), new(t, h, length), null);
+                Box("Wall_Right", root, new(w + t / 2, cy, zc), new(t, h, length), null);
+                Box("Wall_Back", root, new(w / 2, cy, BackZ - t / 2), new(w, h, t), null);
+            }
             Box("Wall_Front", root, new(w / 2, cy, d + t / 2), new(w, h, t), null);
             BuildSkin(root, bottom, top);
-            Box("Roof", root, new(w / 2, top - Slab / 2, d / 2), new(w, Slab, d), concrete);
+            Box("Roof", root, new(w / 2, top - Slab / 2, (BackZ + d) / 2), new(w, Slab, d - BackZ), concrete);
             Box("Basement_Floor", root, new(w / 2, -FloorHeight - Slab / 2, d / 2), new(w, Slab, d), concrete);
             Box("Chute", root, new(ChuteX, cy, ChuteZ), new(0.36f, h, 0.36f), Mat(PixelArt.Concrete, WallTiling, ChuteTint));
             // Heating riser beside the windows, through every slab.
@@ -360,7 +380,7 @@ namespace Stairlight
             bool top = k == Floors - 1;
             var root = Group($"Floor_{k + 1}", transform);
 
-            SlabWithTiles("Landing", root, y0, 0f, LandingDepth);
+            SlabWithTiles("Landing", root, y0, BackZ, LandingDepth); // the lift hall's or the corridor's floor too
 
             if (!top)
             {
@@ -387,6 +407,7 @@ namespace Stairlight
             if (k == 0) Entrance(root);
 
             var lamp = Lamp(root, k, y0, burntLamps.Contains(k));
+            if (BackZ < 0f) HallLight(root, lamp, y0);
             if (lamp.Burnt) Repairs.Add(lamp.MakeRepairable(Repair.Roll(fixRolls), durations[0]));
             if (Building.MotionSensors) Sensor(root, k, y0, lamp);
             else Button(root, k, y0, lamp, durations, brokenButtons.Contains(k));
@@ -472,6 +493,7 @@ namespace Stairlight
             Box("ExitButton", t, new(w / 2 + 0.22f, 1.2f, -0.012f), new(0.07f, 0.11f, 0.024f), Lit(BellIvory), false, false);
             Shape(PrimitiveType.Cylinder, t, new(w / 2 + 0.22f, 1.21f, -0.027f), new(0.04f, 0.004f, 0.04f), Lit(new Color(0.08f, 0.22f, 0.1f)))
                 .localRotation = Quaternion.Euler(90f, 0f, 0f);
+            ExitDoor = t; // the button and the handle: at night they do nothing, in the morning they let you out (StreetExit)
 
             Box("StreetLight", t, new(0f, 0.003f, -0.07f), new(w - 0.1f, 0.004f, 0.12f), Unlit(StreetGlow), false, false);
             var spill = new GameObject("StreetSpill").AddComponent<Light>(); // what comes in under it, faint, on the floor and the leaf
@@ -588,7 +610,9 @@ namespace Stairlight
         {
             var go = new GameObject($"Button_{k + 1}");
             go.transform.SetParent(parent, false);
-            go.transform.localPosition = new(Width / 2, y0 + 1.15f, 0f);
+            var (wall, outward) = SwitchWall(y0);
+            go.transform.localPosition = wall + Vector3.up * 1.15f;
+            go.transform.localRotation = Quaternion.LookRotation(outward);
             Box("Plate", go.transform, new(0f, 0f, 0.012f), new(0.08f, 0.11f, 0.024f), Lit(broken ? MeltedPlastic : ButtonBlack), false, false);
             var key = Box("Key", go.transform, new(0f, -0.012f, 0.028f), new(0.045f, 0.045f, 0.012f), Lit(new Color(0.07f, 0.07f, 0.07f)), false, false);
             var led = Box("Led", go.transform, new(0f, 0.038f, 0.026f), new(0.02f, 0.02f, 0.006f), broken ? Lit(LedDead) : Unlit(LedOrange), false, false);
@@ -615,16 +639,26 @@ namespace Stairlight
         /// </summary>
         void Sensor(Transform parent, int k, float y0, TimedLamp lamp)
         {
-            var go = new GameObject($"Sensor_{k + 1}");
-            go.transform.SetParent(parent, false);
-            go.transform.localPosition = new(Width / 2 + 0.45f, y0 + FloorHeight - Slab, LandingDepth * 0.4f);
-            // A grey base so it reads against a lit ceiling, the white dome, the LED low on its side.
-            Shape(PrimitiveType.Cylinder, go.transform, new(0f, -0.004f, 0f), new(0.19f, 0.004f, 0.19f), Lit(new Color(0.22f, 0.22f, 0.22f)));
-            Shape(PrimitiveType.Sphere, go.transform, new(0f, -0.008f, 0f), new(0.14f, 0.1f, 0.14f), Lit(SensorWhite));
-            var led = Shape(PrimitiveType.Cube, go.transform, new(0f, -0.04f, 0.045f), new(0.02f, 0.01f, 0.02f), Lit(LedDead));
-            float depth = LandingDepth + 0.5f;
-            go.AddComponent<MotionSensor>().Setup(lamp, transform, new Bounds(new(Width / 2, y0 + 0.2f, depth / 2), new(Width, 1.6f, depth)),
-                                                  led.GetComponent<MeshRenderer>(), Unlit(SensorRed), Lit(LedDead));
+            Transform Dome(float z, out Renderer led)
+            {
+                var dome = Group($"Sensor_{k + 1}", parent);
+                dome.localPosition = new(Width / 2 + 0.45f, y0 + FloorHeight - Slab, z);
+                // A grey base so it reads against a lit ceiling, the white dome, the LED low on its side.
+                Shape(PrimitiveType.Cylinder, dome, new(0f, -0.004f, 0f), new(0.19f, 0.004f, 0.19f), Lit(new Color(0.22f, 0.22f, 0.22f)));
+                Shape(PrimitiveType.Sphere, dome, new(0f, -0.008f, 0f), new(0.14f, 0.1f, 0.14f), Lit(SensorWhite));
+                led = Shape(PrimitiveType.Cube, dome, new(0f, -0.04f, 0.045f), new(0.02f, 0.01f, 0.02f), Lit(LedDead)).GetComponent<Renderer>();
+                return dome;
+            }
+            var landing = Dome(LandingDepth * 0.4f, out var landingLed);
+            var leds = new List<Renderer> { landingLed };
+            if (BackZ < 0f)
+            {
+                Dome(HallZ, out var hallLed);
+                leds.Add(hallLed);
+            }
+            float z0 = BackZ, z1 = LandingDepth + 0.5f;
+            landing.gameObject.AddComponent<MotionSensor>().Setup(lamp, transform, new Bounds(new(Width / 2, y0 + 0.2f, (z0 + z1) / 2), new(Width, 1.6f, z1 - z0)),
+                                                                  leds.ToArray(), Unlit(SensorRed), Lit(LedDead));
         }
 
         /// <summary>
@@ -672,26 +706,32 @@ namespace Stairlight
 
         void FloorNumber(Transform parent, int k, float y0)
         {
-            var t = Group("FloorNumber", parent);
-            t.localPosition = new(Width / 2, y0 + 1.9f, 0.008f);
-            t.localRotation = Quaternion.LookRotation(Vector3.back);
-            SevenSeg(t, (k + 1).ToString(), 0.34f, 0.2f, 0.045f, Mat(null, 0f, PaintDark, false, 0f, DecalBias)); // stencil paint
+            void Stencil(Vector3 wall, Vector3 outward)
+            {
+                var t = Group("FloorNumber", parent);
+                t.localPosition = wall + Vector3.up * 1.9f + outward * 0.008f;
+                t.localRotation = Quaternion.LookRotation(-outward);
+                SevenSeg(t, (k + 1).ToString(), 0.34f, 0.2f, 0.045f, Mat(null, 0f, PaintDark, false, 0f, DecalBias)); // stencil paint
+            }
+            var (at, normal) = SwitchWall(y0); // over the light button
+            Stencil(at, normal);
+            if (Building.Elevator) Stencil(new(0f, y0, HallZ), Vector3.right);     // across from the lift's doors
+            else if (Dorm) Stencil(new(Width / 2, y0, BackZ), Vector3.forward);    // at the corridor's end
         }
 
         void Doors(Transform parent, int k, float y0, System.Random rnd)
         {
-            (Vector3 pos, Vector3 normal)[] slots =
-            {
-                (new(0.62f, y0, 0f), Vector3.forward),
-                (new(Width - 0.62f, y0, 0f), Vector3.forward),
-                (new(0f, y0, LandingDepth * 0.5f), Vector3.right),
-                (new(Width, y0, LandingDepth * 0.5f), Vector3.left),
-            };
+            var slots = DoorSlots(y0);
             for (int i = 0; i < slots.Length; i++)
             {
-                bool home = k == Floors - 1 && i == 1;
+                if (Building.Elevator && i == LiftSlot)
+                {
+                    LiftLanding(parent, k, y0);
+                    continue;
+                }
+                bool home = k == Floors - 1 && i == HomeSlot;
                 int? order = orderSlots.TryGetValue(k, out var o) && o.slot == i ? o.seed : null;
-                Door(parent, slots[i].pos, slots[i].normal, k * 4 + i + 1, home, k == keyFloor && i == keySlot, rnd, order);
+                Door(parent, slots[i].pos, slots[i].normal, k * DoorsPerFloor + i + 1, home, k == keyFloor && i == keySlot, rnd, order);
             }
         }
 
@@ -733,6 +773,7 @@ namespace Stairlight
 
             var door = go.AddComponent<ApartmentDoor>();
             door.Setup(hinge, home, number);
+            AllDoors.Add(door);
             if (home) HomeDoor = door;
             if (keyed)
             {
@@ -770,10 +811,10 @@ namespace Stairlight
                 onMat.localRotation = Quaternion.Euler(0f, 84f, 0f);
                 onMat.gameObject.SetActive(false);
                 var order = go.AddComponent<Order>();
-                order.Setup(door, (number - 1) / 4, new System.Random(orderSeed.Value), spill, hall, onMat.gameObject);
+                order.Setup(door, FloorOf(number), new System.Random(orderSeed.Value), spill, hall, onMat.gameObject);
                 Orders.Add(order);
             }
-            else if (someoneHome) occupied.Add((door, (number - 1) / 4)); // the TV, the dog and the quarrel stay off a parcel's door
+            else if (someoneHome) occupied.Add((door, FloorOf(number))); // the TV, the dog and the quarrel stay off a parcel's door
         }
 
         /// <summary>
@@ -818,8 +859,9 @@ namespace Stairlight
             var slot = Mat(null, 0f, ButtonBlack, false, 0f, DecalBias);
             Shape(PrimitiveType.Cylinder, hinge, new(w / 2, 1.5f, front - 0.003f), new(0.036f, 0.003f, 0.036f), fitting)
                 .localRotation = Quaternion.Euler(90f, 0f, 0f); // peephole ring
-            Shape(PrimitiveType.Cylinder, hinge, new(w / 2, 1.5f, front - 0.0045f), new(0.015f, 0.003f, 0.015f), lens)
-                .localRotation = Quaternion.Euler(90f, 0f, 0f);
+            var glass = Shape(PrimitiveType.Cylinder, hinge, new(w / 2, 1.5f, front - 0.0045f), new(0.015f, 0.003f, 0.015f), lens);
+            glass.localRotation = Quaternion.Euler(90f, 0f, 0f);
+            glass.name = "Peephole";
 
             // The number on a small plate over the peephole, dark figures on brass or aluminium.
             string digits = number.ToString();
@@ -979,7 +1021,9 @@ namespace Stairlight
             var m = new MeshParts(4);
             var back = new MeshParts(4);
             float w = Width, d = Depth, wx0 = w / 2 - WindowHalfWidth, wx1 = w / 2 + WindowHalfWidth;
-            SkinStretch(m, back, Vector3.zero, Vector3.right, Vector3.forward, 0f, w, landings, bottom, top);                 // back wall, doors
+            if (Building.Elevator) HallSkin(m, back, landings, bottom, top);
+            else if (Dorm) CorridorSkin(m, back, landings, bottom, top);
+            else SkinStretch(m, back, Vector3.zero, Vector3.right, Vector3.forward, 0f, w, landings, bottom, top);           // back wall, doors
             SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, 0f, wx0, hallMids, bottom, top);               // front wall, windows
             SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx0, wx1, hallMids, bottom, top, windows);
             SkinStretch(m, back, new(0f, 0f, d), Vector3.right, Vector3.back, wx1, w, hallMids, bottom, top);

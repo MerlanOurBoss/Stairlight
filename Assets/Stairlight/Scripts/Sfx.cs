@@ -11,6 +11,9 @@ namespace Stairlight
         public static AudioClip RelayClick, ButtonClick, LampHum, RoomTone, Breath, DoorLocked, DoorSlam, TvLoop;
         public static AudioClip MatchStrike, DoorBell, Keys, BreakerTrip, Matchbox, PanelDoor, BulbTap, GateDrag, GateBolt, GateBreak, Sniff;
         public static AudioClip[] PlayerSteps, CreatureSteps, Creaks, DogBarks, Quarrels, Drips, PlayerBreaths, Trash, Rummage, GateRattle, GateHits, CreatureRush;
+        // The lift, the scares, the morning. Built last: the takes above stay the same.
+        public static AudioClip LiftHum, LiftDoors, LiftBang, LiftStop, PeepholeCover, KnockInside, ExitBuzz, Traffic;
+        public static AudioClip[] Coughs, Crows;
 
         const int Rate = 44100;
         const float TwoPi = Mathf.PI * 2f;
@@ -65,6 +68,19 @@ namespace Stairlight
             CreatureRush = new AudioClip[3];
             for (int i = 0; i < CreatureRush.Length; i++) CreatureRush[i] = BuildCreatureRush(i);
             Sniff = BuildSniff();
+
+            LiftHum = BuildLiftHum();
+            LiftDoors = BuildLiftDoors();
+            LiftBang = BuildLiftBang();
+            LiftStop = BuildLiftStop();
+            PeepholeCover = BuildPeepholeCover();
+            KnockInside = BuildKnockInside();
+            ExitBuzz = BuildExitBuzz();
+            Traffic = BuildTraffic();
+            Coughs = new AudioClip[2];
+            for (int i = 0; i < Coughs.Length; i++) Coughs[i] = BuildCough(i);
+            Crows = new AudioClip[2];
+            for (int i = 0; i < Crows.Length; i++) Crows[i] = BuildCrow(i);
         }
 
         public static AudioSource Make3D(GameObject go, float minDistance, float maxDistance, Bus bus)
@@ -733,6 +749,195 @@ namespace Stairlight
             }
             for (int k = 0; k < 14; k++) AddTick(d, R(0.05f, 1.3f), R(0.15f, 0.4f), R(2000f, 4500f), R(1000f, 2200f));
             return Clip("gate_break", d, 0.95f);
+        }
+
+        // ----- the lift -----
+
+        /// <summary>
+        /// The winch working (a 2 s loop): mains hum of the motor, a whine over it, the cabin's rumble in the shaft and
+        /// the guide shoes ticking past the rail joints. Integer-Hz partials and whole ticks: it loops without a seam.
+        /// </summary>
+        static AudioClip BuildLiftHum()
+        {
+            const float len = 2f;
+            int n = S(len), fade = S(0.3f);
+            var rumble = NoiseBuf(n + fade); Lowpass(rumble, 120f); Lowpass(rumble, 200f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float r = i < fade ? Mathf.Lerp(rumble[n + i], rumble[i], i / (float)fade) : rumble[i];
+                float s50 = Mathf.Sin(TwoPi * 50f * t);
+                d[i] = s50 * 0.35f + Mathf.Sin(TwoPi * 100f * t) * 0.25f + Mathf.Sign(s50) * 0.05f
+                     + Mathf.Sin(TwoPi * 410f * t) * 0.05f * (0.7f + 0.3f * Mathf.Sin(TwoPi * 1f * t)) + r * 5f;
+            }
+            for (float t0 = 0.3f; t0 < len - 0.2f; t0 += 0.5f) AddTick(d, t0, 0.25f, 1700f, 800f); // rail joints
+            return Clip("lift_hum", d, 0.55f);
+        }
+
+        /// <summary>Two steel leaves running along their track: a roller rumble and a grind, a jolt at the start.</summary>
+        static AudioClip BuildLiftDoors()
+        {
+            int n = S(1.1f);
+            var grind = NoiseBuf(n); Bandpass(grind, 900f, 1.5f);
+            var roll = NoiseBuf(n); Lowpass(roll, 250f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float env = Env(t, 0f, 1.05f);
+                d[i] = (grind[i] * 0.6f * (0.7f + 0.3f * Mathf.Sin(TwoPi * 17f * t)) + roll[i] * 4f) * env;
+            }
+            AddTick(d, 0f, 0.5f, 2300f, 1100f);
+            return Clip("lift_doors", d, 0.6f);
+        }
+
+        /// <summary>The leaves meeting in the middle: a hollow steel bang, the latch, the shaft ringing after.</summary>
+        static AudioClip BuildLiftBang()
+        {
+            int n = S(0.9f);
+            var box = NoiseBuf(n); Lowpass(box, 500f); Lowpass(box, 700f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = N() * Mathf.Exp(-t / 0.002f) * 0.8f + Ring(t, 230f, 0.15f) * 0.8f + Ring(t, 590f, 0.09f) * 0.5f
+                     + Ring(t, 1370f, 0.05f) * 0.3f + box[i] * Mathf.Exp(-t / 0.07f) * 4f;
+            }
+            AddTick(d, 0.05f, 0.45f, 2800f, 1300f);
+            return Clip("lift_bang", d, 0.85f);
+        }
+
+        /// <summary>The brake drops: a heavy clunk through the cabin floor and the relays in the machine room above.</summary>
+        static AudioClip BuildLiftStop()
+        {
+            int n = S(1f);
+            var body = NoiseBuf(n); Lowpass(body, 160f); Lowpass(body, 220f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = N() * Mathf.Exp(-t / 0.003f) * 0.6f + body[i] * Mathf.Exp(-t / 0.08f) * 7f + Ring(t, 72f, 0.2f) + Ring(t, 165f, 0.1f) * 0.5f;
+            }
+            AddRelayHit(d, 0.18f, 0.35f);
+            AddRelayHit(d, 0.26f, 0.25f);
+            return Clip("lift_stop", d, 0.9f);
+        }
+
+        // ----- the scares -----
+
+        /// <summary>A peephole's brass cover swung aside from inside: a tiny pivot squeak and a tick.</summary>
+        static AudioClip BuildPeepholeCover()
+        {
+            var d = new float[S(0.2f)];
+            for (int i = 0; i < d.Length; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = Mathf.Sin(TwoPi * (2600f + 1800f * t) * t) * Env(t, 0f, 0.07f) * 0.25f;
+            }
+            AddTick(d, 0.075f, 0.8f, 4700f, 2200f);
+            Lowpass(d, 3500f); // through the door
+            return Clip("peephole_cover", d, 0.5f);
+        }
+
+        /// <summary>Somebody's knuckles on the padded inside of a door: three slow, dull knocks.</summary>
+        static AudioClip BuildKnockInside()
+        {
+            var d = new float[S(2f)];
+            foreach (float t0 in new[] { 0f, 0.62f, 1.3f })
+            {
+                int s0 = S(t0);
+                float amp = R(0.85f, 1f), f = R(95f, 115f);
+                for (int i = s0; i < d.Length; i++)
+                {
+                    float t = (i - s0) / (float)Rate;
+                    d[i] += amp * (Ring(t, f, 0.05f) + Ring(t, f * 2.7f, 0.025f) * 0.4f + N() * Mathf.Exp(-t / 0.004f) * 0.5f);
+                }
+            }
+            Muffle(d, 700f);
+            return Clip("knock_inside", d, 0.8f);
+        }
+
+        /// <summary>A smoker's cough: two or three wet barks of noise over a voice, through a closed mouth at the end.</summary>
+        static AudioClip BuildCough(int v)
+        {
+            var d = new float[S(1.3f)];
+            int coughs = 2 + v;
+            float t0 = 0.02f, f0 = R(110f, 135f);
+            for (int c = 0; c < coughs; c++)
+            {
+                int s0 = S(t0), len = Mathf.Min(S(R(0.16f, 0.24f)), d.Length - s0);
+                var air = NoiseBuf(len); Bandpass(air, R(900f, 1300f), 0.8f);
+                float phase = 0f, amp = c == 0 ? 1f : R(0.55f, 0.8f);
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)Rate;
+                    phase += f0 * (1.1f - 0.6f * t) / Rate;
+                    phase -= Mathf.Floor(phase);
+                    float env = Mathf.Min(1f, t / 0.008f) * Mathf.Exp(-t / 0.07f);
+                    d[s0 + i] += amp * env * (air[i] * 1.4f + (2f * phase - 1f) * 0.35f);
+                }
+                t0 += R(0.24f, 0.34f);
+            }
+            Muffle(d, 2400f);
+            return Clip("cough_" + v, d, 0.7f);
+        }
+
+        // ----- the morning -----
+
+        /// <summary>The street door's exit button: the maglock lets go with a buzz and a clack, the closer sighs.</summary>
+        static AudioClip BuildExitBuzz()
+        {
+            int n = S(0.8f);
+            var air = NoiseBuf(n); Lowpass(air, 900f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float buzz = t < 0.35f ? Mathf.Sign(Mathf.Sin(TwoPi * 220f * t)) * 0.25f * Mathf.Min(1f, t / 0.01f) : 0f;
+                d[i] = buzz + air[i] * Env(t, 0.38f, 0.78f) * 1.5f;
+            }
+            AddRelayHit(d, 0.35f, 0.8f);
+            return Clip("exit_buzz", d, 0.8f);
+        }
+
+        /// <summary>A car going past in the yard, slow, over old snow: a swell of tyre noise and engine.</summary>
+        static AudioClip BuildTraffic()
+        {
+            int n = S(4f);
+            var tyres = NoiseBuf(n); Lowpass(tyres, 700f); Lowpass(tyres, 900f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                float swell = Mathf.Exp(-Mathf.Pow((t - 1.8f) / 0.9f, 2f));
+                d[i] = (tyres[i] * 4f + Mathf.Sin(TwoPi * (38f + 6f * swell) * t) * 0.3f) * swell;
+            }
+            return Clip("traffic", d, 0.6f);
+        }
+
+        /// <summary>A crow on the yard's tree: two hoarse caws.</summary>
+        static AudioClip BuildCrow(int v)
+        {
+            var d = new float[S(1.2f)];
+            float t0 = 0.02f;
+            for (int c = 0; c < 2 + v; c++)
+            {
+                int s0 = S(t0), len = Mathf.Min(S(0.28f), d.Length - s0);
+                var src = new float[len];
+                float phase = 0f, f0 = R(520f, 600f);
+                for (int i = 0; i < len; i++)
+                {
+                    float t = i / (float)Rate;
+                    phase += f0 * (1f - 0.3f * t) / Rate;
+                    phase -= Mathf.Floor(phase);
+                    src[i] = (2f * phase - 1f + N() * 0.8f) * Env(t, 0f, 0.27f);
+                }
+                Bandpass(src, 1300f, 1.1f);
+                for (int i = 0; i < len; i++) d[s0 + i] += src[i];
+                t0 += R(0.33f, 0.42f);
+            }
+            return Clip("crow_" + v, d, 0.7f);
         }
 
         // ---------- helpers ----------

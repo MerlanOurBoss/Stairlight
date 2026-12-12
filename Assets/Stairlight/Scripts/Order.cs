@@ -83,7 +83,7 @@ namespace Stairlight
             var go = new GameObject("Resident");
             go.transform.SetParent(door.transform, false);
             inside = Sfx.Make3D(go, 0.6f, 9f, Bus.World);
-            inside.clip = Sfx.PlayerSteps[0]; // never played as such (one-shots only), but a filter on a clip-less source warns
+            inside.clip = Sfx.PlayerSteps?[0]; // (no sounds in the editor preview) never played as such (one-shots only), but a filter on a clip-less source warns
             go.AddComponent<AudioLowPassFilter>().cutoffFrequency = 1100f; // through the door
             Place(3.6f);
         }

@@ -7,6 +7,7 @@ namespace Stairlight
     /// A landing lamp on a stairwell timer relay. Clicks on, hums, flickers for the last
     /// seconds, clicks off. The creature only moves while every lamp is off.
     /// A burnt one can be tapped (hold E under it, <see cref="Repair"/>) until the filament catches.
+    /// Where the floor has a lift hall or a corridor, the plafond there is on the same relay (<see cref="AddHall"/>).
     /// </summary>
     public class TimedLamp : MonoBehaviour, IInteractable
     {
@@ -36,7 +37,12 @@ namespace Stairlight
         public bool Burnt { get; private set; }
         public float Remaining { get; private set; }
 
-        Light lightSource;
+        /// <summary>Whether the hall's light can be seen from where the player is: it casts shadows, so the rest stay off.</summary>
+        [System.NonSerialized] public bool HallNear = true;
+
+        Light lightSource, hallLight;
+        Renderer hallPanel;
+        float hallIntensity;
         Renderer bulb;
         Material bulbOn, bulbOff;
         float baseIntensity;
@@ -60,6 +66,15 @@ namespace Stairlight
             hum = Sfx.Make3D(gameObject, 0.4f, 7f, Bus.World);
             hum.clip = Sfx.LampHum;
             hum.loop = true;
+            SetLevel(0f);
+        }
+
+        /// <summary>The lift hall's or the corridor's light: on, off, flickering and burnt together with the landing's.</summary>
+        public void AddHall(Light light, Renderer panel, float intensity)
+        {
+            hallLight = light;
+            hallPanel = panel;
+            hallIntensity = intensity;
             SetLevel(0f);
         }
 
@@ -195,6 +210,10 @@ namespace Stairlight
             lightSource.enabled = level > 0.01f;
             lightSource.intensity = baseIntensity * level;
             bulb.sharedMaterial = level > 0.35f ? bulbOn : bulbOff;
+            if (hallLight == null) return;
+            hallLight.enabled = lightSource.enabled && HallNear;
+            hallLight.intensity = hallIntensity * level;
+            hallPanel.sharedMaterial = bulb.sharedMaterial;
         }
     }
 }

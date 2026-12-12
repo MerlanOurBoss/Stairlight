@@ -10,6 +10,14 @@ namespace Stairlight
     [System.Serializable]
     public class Level
     {
+        /// <summary>
+        /// The one thing in a подъезд that is never explained: a shadow by the chute (Хрущёвка), a peephole that goes
+        /// dark and a door left ajar behind you (Панелька), someone smoking at a window in the dark (Общага), the lift
+        /// that comes by itself and goes down to the basement (Новостройка), your own door on the wrong floor (Свой дом).
+        /// None of it touches the creature or tells a lie about it.
+        /// </summary>
+        public enum ScareKind { None, Silhouette, Peephole, Smoker, Lift, Doppelganger }
+
         public string Name = "Хрущёвка";
         [Tooltip("Текст под названием, пока гаснет заставка")] [TextArea(2, 4)] public string Intro = "";
         [Tooltip("Комментарий клиента к последнему заказу, на заставке под адресом")] [TextArea(1, 3)] public string Comment = "";
@@ -38,24 +46,62 @@ namespace Stairlight
         [Tooltip("Раздвижных решёток у подножия пролётов на средних площадках: подняться на ступеньку и держать E — задвинуть " +
                  "за собой. Существо ломает её 10–15 с своей темноты (GrateBreakMin/MaxSeconds в GameDirector), грохот выдаёт, где оно; " +
                  "после взлома оно рывком нагоняет половину этого времени (GateRage у существа)")] [Min(0)] public int Grates;
+        [Tooltip("Лифтовой холл за площадкой: проём в простенке, слева лифт, прямо — третья квартира (всего три на этаже). E у лифта — вызвать, в кабине E на кнопке этажа — ехать. Быстрее ног, " +
+                 "но гремит на весь подъезд (существо спешит) и может застрять между этажами (Lift.StuckChance)")]
+        public bool Elevator;
+
+        [Tooltip("Коридор общаги: площадка продолжается коридором, по три двери с каждой стороны (шесть на этаже), кнопка света " +
+                 "на стене у пролёта вверх. С лифтом не сочетается: лифтовой холл занимает то же место")]
+        public bool Corridor;
+
+        [Header("Страшное")]
+        [Tooltip("Одна необъяснимая сцена за подъезд. Существо она не трогает и о нём не врёт")] public ScareKind Scare;
 
         [Header("Вид")]
         [Tooltip("Краска на стенах до половины")] public Color Paint = new(0.17f, 0.33f, 0.23f);
         public Color LampColor = new(1f, 0.8f, 0.58f);
+
+        public Level Clone() => (Level)MemberwiseClone();
+
+        /// <summary>
+        /// The morning after the last night: the same house (`home`) with nothing wrong in it. No parcels, nothing in
+        /// the pockets, every button and bulb whole; the creature asleep in the basement. Down and out.
+        /// </summary>
+        public static Level Morning(Level home)
+        {
+            var m = home.Clone();
+            m.Name = "Утро";
+            m.Comment = "";
+            m.Intro = "7:40. Смена в девять.\nСвет на лестнице по кнопкам, как всегда.";
+            m.Matches = 0;
+            m.PhoneSeconds = 0f;
+            m.NeighbourKeys = false;
+            m.Doorbells = false;
+            m.Orders = 0;
+            m.BrokenButtons = 0f;
+            m.BurntLamps = 0f;
+            m.MotionSensors = false;
+            m.Mimic = false;
+            m.Stashes = 0;
+            m.Grates = 0;
+            m.Elevator = false;
+            m.Scare = ScareKind.None;
+            return m;
+        }
 
         /// <summary>The concept's table: Хрущёвка, Панелька, Общага, Новостройка, Свой дом.</summary>
         public static Level[] Defaults() => new[]
         {
             new Level
             {
-                Name = "Хрущёвка", Floors = 5, CreatureSecondsPerFloor = 7f,
+                Name = "Хрущёвка", Floors = 5, CreatureSecondsPerFloor = 7f, Scare = ScareKind.Silhouette,
                 Comment = "Домофон не работает. Свет на лестнице по кнопкам, горит недолго.",
                 Intro = "Играйте в наушниках\n\nWASD — идти     E — свет     Shift — бежать     ПКМ (держать) — прислушаться",
             },
             new Level
             {
                 Name = "Панелька", Floors = 9, CreatureSecondsPerFloor = 6f,
-                Matches = 2, Stashes = 6, Grates = 2, Trash = true, Orders = 2, Paint = new(0.2f, 0.29f, 0.4f),
+                Matches = 2, Stashes = 6, Grates = 2, Trash = true, Orders = 2, Paint = new(0.2f, 0.29f, 0.4f), Scare = ScareKind.Peephole,
                 Comment = "Лифт не работает, извините. В темноте не стойте.",
                 Intro = "На лестнице мусор. Спичек мало, кто-то держит их в щитках.\n\n" +
                         "E у двери с посылкой — позвонить и ждать     E ещё раз — оставить у порога\n" +
@@ -66,7 +112,7 @@ namespace Stairlight
             {
                 Name = "Общага", Floors = 9, CreatureSecondsPerFloor = 5.5f,
                 Matches = 1, Stashes = 6, Grates = 2, NeighbourKeys = true, Doorbells = true, Trash = true, BrokenButtons = 0.3f, Orders = 3,
-                Paint = new(0.33f, 0.22f, 0.13f),
+                Corridor = true, Paint = new(0.33f, 0.22f, 0.13f), Scare = ScareKind.Smoker,
                 Comment = "Если снизу кто-то идёт, не ждите. Поднимайтесь.",
                 Intro = "Не все кнопки работают. У вас ключи соседа, номер квартиры на брелоке.\n\n" +
                         "E у его двери — спрятаться     E у звонка — позвонить\nE (держать) у сожжённой кнопки — ковырять контакт",
@@ -75,16 +121,19 @@ namespace Stairlight
             {
                 Name = "Новостройка", Floors = 16, CreatureSecondsPerFloor = 5f,
                 PhoneSeconds = 24f, Stashes = 10, Grates = 3, Doorbells = true, BurntLamps = 0.25f, MotionSensors = true, Orders = 4,
+                Elevator = true, Scare = ScareKind.Lift,
                 Paint = new(0.5f, 0.46f, 0.38f), LampColor = new(0.86f, 0.93f, 1f),
                 Comment = "Я открою сразу. Только не останавливайтесь.",
-                Intro = "Свет включают датчики движения, и не все лампы целы.\n\n" +
-                        "Q — фонарик на телефоне     E (держать) под тёмной лампой — стучать по ней, пока не загорится",
+                Intro = "Свет включают датчики движения, и не все лампы целы. Лифт ходит, но гремит и застревает.\n\n" +
+                        "Q — фонарик на телефоне     E (держать) под тёмной лампой — стучать по ней, пока не загорится\n" +
+                        "E у лифта — вызвать     в кабине E на кнопке — ехать на этот этаж",
             },
             new Level
             {
                 Name = "Свой дом", Floors = 9, CreatureSecondsPerFloor = 4.5f,
                 Matches = 1, Stashes = 6, Grates = 2, PhoneSeconds = 12f, NeighbourKeys = true, Doorbells = true, Trash = true,
                 BrokenButtons = 0.15f, BurntLamps = 0.15f, Mimic = true, Orders = 2, Paint = new(0.16f, 0.3f, 0.29f),
+                Scare = ScareKind.Doppelganger,
                 Intro = "Вы здесь живёте.",
             },
         };

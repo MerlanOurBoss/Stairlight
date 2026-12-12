@@ -5,7 +5,8 @@ namespace Stairlight
     /// <summary>
     /// The новостройка's light: a sensor on the landing ceiling keeps the lamp on while someone moves under it
     /// and for HoldSeconds after. Standing still to listen lets it go out. A cheap one: after BudgetSeconds of
-    /// light in all it no longer switches on, so nobody can keep a landing lit by pacing on it.
+    /// light in all it no longer switches on, so nobody can keep a landing lit by pacing on it. A lift hall
+    /// or a corridor is in the same zone, under a dome of its own on the same relay.
     /// </summary>
     public class MotionSensor : MonoBehaviour
     {
@@ -16,19 +17,19 @@ namespace Stairlight
         TimedLamp lamp;
         Transform space;
         Bounds zone;
-        Renderer led;
+        Renderer[] leds;
         Material ledOn, ledOff;
         float budget;
         int triggers;
         bool clicked;
 
         /// <summary>zone: where the player's feet count as "under the sensor", in the space of `building`.</summary>
-        public void Setup(TimedLamp landingLamp, Transform building, Bounds feetZone, Renderer ledRenderer, Material on, Material off)
+        public void Setup(TimedLamp landingLamp, Transform building, Bounds feetZone, Renderer[] ledRenderers, Material on, Material off)
         {
             lamp = landingLamp;
             space = building;
             zone = feetZone;
-            led = ledRenderer;
+            leds = ledRenderers;
             ledOn = on;
             ledOff = off;
             budget = BudgetSeconds;
@@ -43,7 +44,7 @@ namespace Stairlight
 
             bool inZone = zone.Contains(space.InverseTransformPoint(player.transform.position));
             bool moving = inZone && player.Speed > MinSpeed && !LightButton.GlobalDisabled && !Breaker.IsOut; // no power, no LED
-            led.sharedMaterial = moving ? ledOn : ledOff;
+            foreach (var led in leds) led.sharedMaterial = moving ? ledOn : ledOff;
             if (!inZone) clicked = false;
             if (!moving) return;
 

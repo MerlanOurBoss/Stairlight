@@ -93,9 +93,10 @@ namespace Stairlight
                 {
                     plan.Enqueue(new Step(Kind.Walk, DoorFront(order.Door)));
                     plan.Enqueue(new Step(Kind.Deliver, default, k + 1));
+                    if (InHall(order.Door)) plan.Enqueue(new Step(Kind.Walk, new(s.Width * 0.5f, 0.5f))); // back out to the landing
                 }
             }
-            plan.Enqueue(new Step(Kind.Walk, new(s.Width - 0.62f, 0.85f)));
+            plan.Enqueue(new Step(Kind.Walk, DoorFront(s.HomeDoor)));
             plan.Enqueue(new Step(Kind.Home));
             searchListen = false;
             Debug.Log($"[Stairlight] Bot: {Mode}");
@@ -184,12 +185,15 @@ namespace Stairlight
             }
         }
 
+        /// <summary>A door past the landing: in the lift hall behind its partition, or down the corridor.</summary>
+        bool InHall(ApartmentDoor door) => s.transform.InverseTransformPoint(door.transform.position).z < -0.5f;
+
         /// <summary>Where to stand for a door on a floor landing: 0.8 m out from it, into the landing (stairwell x, z).</summary>
         Vector2 DoorFront(ApartmentDoor door)
         {
             Vector3 p = s.transform.InverseTransformPoint(door.transform.position);
-            Vector2 inward = p.z < 0.2f ? Vector2.up : p.x < s.Width * 0.5f ? Vector2.right : Vector2.left;
-            return new Vector2(p.x, p.z) + inward * 0.8f;
+            Vector3 stand = p - s.transform.InverseTransformDirection(door.transform.forward) * 0.8f; // local +z points into the flat
+            return new Vector2(stand.x, stand.z);
         }
 
         /// <summary>

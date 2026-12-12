@@ -17,6 +17,9 @@ namespace Stairlight
         public bool Worse { get; set; }
         /// <summary>A parcel for this flat: the door and its bell call the resident instead.</summary>
         public Order Order { get; set; }
+        /// <summary>Somebody tried the handle of this locked door (a scare listens).</summary>
+        public event System.Action Tried;
+        public Transform Hinge => hinge;
 
         Transform hinge;
         AudioSource src;
@@ -52,7 +55,18 @@ namespace Stairlight
             src.pitch = Random.Range(0.95f, 1.05f);
             src.PlayOneShot(Sfx.DoorLocked, 0.8f);
             Creature.Heard(Sfx.DoorLocked, 0.8f);
+            Tried?.Invoke();
         }
+
+        /// <summary>A sound from this door or just behind it (the peephole's cover, a knock from inside).</summary>
+        public void Play(AudioClip clip, float volume, float pitch = 1f)
+        {
+            src.pitch = pitch;
+            src.PlayOneShot(clip, volume);
+        }
+
+        /// <summary>Opened a crack onto the landing, slowly and without a sound.</summary>
+        public void Ajar(float degrees, float seconds) => StartCoroutine(Swing(0f, hinge.localEulerAngles.y, degrees, seconds, false));
 
         /// <summary>The bell: the first ring distracts the creature (the director decides); later ones only click.</summary>
         /// <summary>Home, a parcel to ring for or leave, or the flat the keys are for; a locked door only rattles.</summary>

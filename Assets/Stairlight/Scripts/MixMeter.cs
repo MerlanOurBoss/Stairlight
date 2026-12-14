@@ -136,7 +136,7 @@ namespace Stairlight
         static string Fmt(double v) => double.IsNegativeInfinity(v) ? "-inf" : v.ToString("0.0");
 
         /// <summary>BS.1770 K-weighting (high shelf + high pass), coefficients as in libebur128.</summary>
-        class KWeighting
+        internal class KWeighting
         {
             readonly double b0, b1, b2, a1, a2, d1, d2;
             double x1, x2, y1, y2, u1, u2, w1, w2;

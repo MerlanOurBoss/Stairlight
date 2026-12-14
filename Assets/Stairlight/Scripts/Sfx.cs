@@ -3,17 +3,19 @@ using UnityEngine;
 namespace Stairlight
 {
     /// <summary>
-    /// Placeholder sounds synthesized at startup, so the grey prototype needs no audio assets.
-    /// Swap these for recorded clips during the sound week.
+    /// Every sound in the game, synthesized at startup: there are no audio files.
     /// </summary>
     public static class Sfx
     {
-        public static AudioClip RelayClick, ButtonClick, LampHum, RoomTone, Breath, DoorLocked, DoorSlam, TvLoop;
+        public static AudioClip RelayClick, ButtonClick, LampHum, RoomTone, DoorLocked, DoorSlam, TvLoop;
         public static AudioClip MatchStrike, DoorBell, Keys, BreakerTrip, Matchbox, PanelDoor, BulbTap, GateDrag, GateBolt, GateBreak, Sniff;
-        public static AudioClip[] PlayerSteps, CreatureSteps, Creaks, DogBarks, Quarrels, Drips, PlayerBreaths, Trash, Rummage, GateRattle, GateHits, CreatureRush;
-        // The lift, the scares, the morning. Built last: the takes above stay the same.
+        public static AudioClip[] PlayerSteps, CreatureSteps, Creaks, DogBarks, Quarrels, Drips, PlayerBreaths, Trash, Rummage, GateRattle, GateHits, CreatureRush, Breaths;
+        // The lift, the scares, the morning.
         public static AudioClip LiftHum, LiftDoors, LiftBang, LiftStop, PeepholeCover, KnockInside, ExitBuzz, Traffic;
         public static AudioClip[] Coughs, Crows;
+        // The arrival, the money, the fall, the held breath, the weather.
+        public static AudioClip StreetDoor, PhoneBuzz, Coins, BoxDown, Fall, BreathIn, BreathOut;
+        public static AudioClip[] Winds;
 
         const int Rate = 44100;
         const float TwoPi = Mathf.PI * 2f;
@@ -26,47 +28,28 @@ namespace Stairlight
 
             RelayClick = BuildRelayClick();
             ButtonClick = BuildButtonClick();
-            LampHum = BuildHum();
-            RoomTone = BuildRoomTone();
-            Breath = BuildBreath();
             DoorLocked = BuildDoorLocked();
-            DoorSlam = BuildDoorSlam();
-            PlayerSteps = new AudioClip[4];
-            for (int i = 0; i < PlayerSteps.Length; i++) PlayerSteps[i] = BuildPlayerStep(i);
-            CreatureSteps = new AudioClip[3];
-            for (int i = 0; i < CreatureSteps.Length; i++) CreatureSteps[i] = BuildCreatureStep(i);
-            Creaks = new AudioClip[3];
-            for (int i = 0; i < Creaks.Length; i++) Creaks[i] = BuildCreak(i, R(0.5f, 0.9f));
+            Creaks = Takes(5, i => BuildCreak(i, R(0.5f, 0.9f)));
 
             TvLoop = BuildTv();
-            DogBarks = new AudioClip[3];
-            for (int i = 0; i < DogBarks.Length; i++) DogBarks[i] = BuildDog(i);
-            Quarrels = new AudioClip[2];
-            for (int i = 0; i < Quarrels.Length; i++) Quarrels[i] = BuildQuarrel(i);
-            Drips = new AudioClip[4];
-            for (int i = 0; i < Drips.Length; i++) Drips[i] = BuildDrip(i);
-            PlayerBreaths = new AudioClip[3];
-            for (int i = 0; i < PlayerBreaths.Length; i++) PlayerBreaths[i] = BuildPlayerBreath(i);
+            DogBarks = Takes(3, BuildDog);
+            Quarrels = Takes(2, BuildQuarrel);
+            Drips = Takes(4, BuildDrip);
 
             MatchStrike = BuildMatchStrike();
             DoorBell = BuildDoorBell();
             Keys = BuildKeys();
             BreakerTrip = BuildBreakerTrip();
             Trash = new[] { BuildBottles(0), BuildBottles(1), BuildCan() };
-            Rummage = new AudioClip[3];
-            for (int i = 0; i < Rummage.Length; i++) Rummage[i] = BuildRummage(i);
+            Rummage = Takes(3, BuildRummage);
             Matchbox = BuildMatchbox();
             PanelDoor = BuildPanelDoor();
             BulbTap = BuildBulbTap();
             GateDrag = BuildGateDrag();
             GateBolt = BuildGateBolt();
-            GateRattle = new AudioClip[3];
-            for (int i = 0; i < GateRattle.Length; i++) GateRattle[i] = BuildGateRattle(i);
+            GateRattle = Takes(3, BuildGateRattle);
             GateBreak = BuildGateBreak();
-            GateHits = new AudioClip[3]; // last: built after the rest, so their takes stay the same
-            for (int i = 0; i < GateHits.Length; i++) GateHits[i] = BuildGateHit(i);
-            CreatureRush = new AudioClip[3];
-            for (int i = 0; i < CreatureRush.Length; i++) CreatureRush[i] = BuildCreatureRush(i);
+            GateHits = Takes(3, BuildGateHit);
             Sniff = BuildSniff();
 
             LiftHum = BuildLiftHum();
@@ -77,10 +60,37 @@ namespace Stairlight
             KnockInside = BuildKnockInside();
             ExitBuzz = BuildExitBuzz();
             Traffic = BuildTraffic();
-            Coughs = new AudioClip[2];
-            for (int i = 0; i < Coughs.Length; i++) Coughs[i] = BuildCough(i);
-            Crows = new AudioClip[2];
-            for (int i = 0; i < Crows.Length; i++) Crows[i] = BuildCrow(i);
+            Coughs = Takes(2, BuildCough);
+            Crows = Takes(2, BuildCrow);
+
+            StreetDoor = BuildStreetDoor();
+            PhoneBuzz = BuildPhoneBuzz();
+            Coins = BuildCoins();
+            BoxDown = BuildBoxDown();
+            Fall = BuildFall();
+            Winds = Takes(2, BuildWind);
+
+            // What is heard all the time. Built last: tuning one of these moves only what follows it.
+            LampHum = BuildHum();
+            RoomTone = BuildRoomTone();
+            DoorSlam = BuildDoorSlam();
+            PlayerSteps = Takes(8, BuildPlayerStep);
+            CreatureSteps = Takes(6, BuildCreatureStep);
+            CreatureRush = Takes(5, BuildCreatureRush);
+            Breaths = Takes(3, BuildBreath);
+            PlayerBreaths = Takes(5, BuildPlayerBreath);
+            BreathIn = BuildBreathIn();
+            BreathOut = BuildBreathOut();
+        }
+
+        /// <summary>The creature's breath, one of its takes.</summary>
+        public static AudioClip Breath => Breaths[Random.Range(0, Breaths.Length)];
+
+        static AudioClip[] Takes(int count, System.Func<int, AudioClip> build)
+        {
+            var takes = new AudioClip[count];
+            for (int i = 0; i < count; i++) takes[i] = build(i);
+            return takes;
         }
 
         public static AudioSource Make3D(GameObject go, float minDistance, float maxDistance, Bus bus)
@@ -145,77 +155,11 @@ namespace Stairlight
         static void AddTick(float[] d, float t0, float amp, float f1, float f2)
         {
             int s0 = (int)(t0 * Rate);
-            for (int i = s0; i < d.Length; i++)
+            for (int i = s0, end = Mathf.Min(d.Length, s0 + S(0.11f)); i < end; i++)
             {
                 float t = (i - s0) / (float)Rate;
                 d[i] += amp * (N() * Mathf.Exp(-t / 0.0005f) * 0.6f + Ring(t, f1, 0.006f) * 0.5f + Ring(t, f2, 0.009f) * 0.4f);
             }
-        }
-
-        static AudioClip BuildHum()
-        {
-            var d = new float[Rate]; // exactly 1 s: integer-Hz partials loop without a seam
-            for (int i = 0; i < d.Length; i++)
-            {
-                float t = i / (float)Rate;
-                float s100 = Mathf.Sin(TwoPi * 100f * t);
-                d[i] = s100 * 0.5f + Mathf.Sin(TwoPi * 200f * t) * 0.3f + Mathf.Sin(TwoPi * 300f * t) * 0.18f
-                     + Mathf.Sin(TwoPi * 500f * t) * 0.06f + Mathf.Sign(s100) * 0.07f;
-            }
-            return Clip("lamp_hum", d, 0.6f);
-        }
-
-        static AudioClip BuildRoomTone()
-        {
-            int len = S(4f), fade = S(0.5f);
-            var d = NoiseBuf(len + fade);
-            Lowpass(d, 180f);
-            Lowpass(d, 400f);
-            var o = new float[len];
-            for (int i = 0; i < len; i++)
-                o[i] = i < fade ? Mathf.Lerp(d[len + i], d[i], i / (float)fade) : d[i]; // crossfaded loop point
-            return Clip("room_tone", o, 0.5f);
-        }
-
-        static AudioClip BuildPlayerStep(int v)
-        {
-            int n = S(0.25f);
-            var noise = NoiseBuf(n);
-            Lowpass(noise, R(1600f, 2600f));
-            var d = new float[n];
-            float thump = R(85f, 125f), scuffAt = R(0.02f, 0.04f);
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                float heel = Ring(t, thump, 0.025f) * 0.8f + noise[i] * Mathf.Exp(-t / 0.018f) * 2f;
-                float st = t - scuffAt;
-                float scuff = st > 0f ? noise[i] * Mathf.Exp(-st / 0.05f) * 0.7f : 0f;
-                d[i] = heel + scuff;
-            }
-            return Clip("step_" + v, d, 0.8f);
-        }
-
-        static AudioClip BuildCreatureStep(int v)
-        {
-            int n = S(0.7f);
-            var low = NoiseBuf(n);
-            Lowpass(low, 500f);
-            Lowpass(low, 700f);
-            var scrape = NoiseBuf(n);
-            Bandpass(scrape, R(2200f, 3200f), 3f);
-            var d = new float[n];
-            float f = R(48f, 62f), dragStart = R(0.12f, 0.18f), dragLen = R(0.25f, 0.4f);
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                float impact = Ring(t, f, 0.11f) + Ring(t, f * 2.1f, 0.05f) * 0.3f + low[i] * Mathf.Exp(-t / 0.07f) * 4f;
-                float p = (t - dragStart) / dragLen;
-                float drag = p > 0f && p < 1f
-                    ? Mathf.Sin(p * Mathf.PI) * scrape[i] * 2f * (0.6f + 0.4f * Mathf.Sin(TwoPi * 31f * t))
-                    : 0f;
-                d[i] = impact + drag;
-            }
-            return Clip("creature_step_" + v, d, 0.9f);
         }
 
         /// <summary>Stick-slip impulses ringing a few resonances: a railing or a door hinge.</summary>
@@ -242,27 +186,6 @@ namespace Stairlight
             return Clip("creak_" + v, d, 0.8f);
         }
 
-        /// <summary>
-        /// Its steps when it lunges: no drag, just the weight coming down on the next tread, quick and hard,
-        /// a scuff of the toes after. Played three or four to a second, they read as running.
-        /// </summary>
-        static AudioClip BuildCreatureRush(int v)
-        {
-            int n = S(0.3f);
-            var low = NoiseBuf(n);
-            Lowpass(low, 600f);
-            Lowpass(low, 800f);
-            var d = new float[n];
-            float f = R(58f, 72f), scuff = R(0.04f, 0.07f);
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                d[i] = Ring(t, f, 0.07f) + Ring(t, f * 2.3f, 0.035f) * 0.4f + low[i] * Mathf.Exp(-t / 0.045f) * 5f;
-            }
-            AddTick(d, scuff, R(0.15f, 0.3f), R(2600f, 3400f), R(1300f, 1800f));
-            return Clip("creature_rush_" + v, d, 0.95f);
-        }
-
         /// <summary>It stops and smells the air: three short wet intakes through the nose, the last one longest.</summary>
         static AudioClip BuildSniff()
         {
@@ -278,22 +201,6 @@ namespace Stairlight
                 d[i] = (air[i] + wet[i] * 0.4f) * env;
             }
             return Clip("sniff", d, 0.8f);
-        }
-
-        static AudioClip BuildBreath()
-        {
-            int n = S(2.4f);
-            var a = NoiseBuf(n); Bandpass(a, 420f, 1.2f);
-            var b = NoiseBuf(n); Bandpass(b, 1100f, 2.5f);
-            var d = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                float env = Env(t, 0.05f, 0.8f) * 0.45f + Env(t, 1.05f, 1.9f);
-                float rasp = 0.65f + 0.35f * Mathf.Sin(TwoPi * 23f * t);
-                d[i] = (a[i] + b[i] * 0.5f) * env * rasp;
-            }
-            return Clip("breath", d, 0.85f);
         }
 
         static AudioClip BuildDoorLocked()
@@ -313,20 +220,241 @@ namespace Stairlight
             return Clip("door_locked", d, 0.7f);
         }
 
-        static AudioClip BuildDoorSlam()
+        // ----- what is heard all the time -----
+
+        /// <summary>
+        /// An old plafond on a tired choke (a 4 s loop): the mains' harmonics, each drifting on its own, and a fizz that
+        /// comes and goes a hundred times a second. Every drift is a whole number of cycles in the loop.
+        /// </summary>
+        static AudioClip BuildHum()
         {
-            int n = S(0.9f);
-            var low = NoiseBuf(n);
-            Lowpass(low, 400f);
-            Lowpass(low, 600f);
+            const float len = 4f;
+            float[] harmonics = { 0.5f, 0.3f, 0.2f, 0.07f, 0.11f, 0.04f, 0.07f, 0.025f, 0.04f, 0.015f };
+            int n = S(len), fade = S(0.5f);
+            var fizz = NoiseBuf(n + fade); Bandpass(fizz, 3600f, 0.8f);
+            fizz = Seamless(fizz, fade);
+            var d = new float[n];
+            var mains = new float[Rate / 50]; // one cycle of 50 Hz: every partial is a multiple of it
+            for (int i = 0; i < mains.Length; i++) mains[i] = Mathf.Sin(TwoPi * i / mains.Length);
+            for (int h = 0; h < harmonics.Length; h++)
+            {
+                float drift = (1 + h % 3) / len, phase = R(0f, TwoPi), depth = 0.08f + 0.03f * h, amp = 0f;
+                for (int i = 0; i < n; i++)
+                {
+                    if (i % 64 == 0) amp = harmonics[h] * (1f + depth * Mathf.Sin(TwoPi * drift * i / Rate + phase));
+                    d[i] += amp * mains[i * 2 * (h + 1) % mains.Length];
+                }
+            }
+            for (int i = 0; i < n; i++)
+            {
+                float s50 = mains[i % mains.Length];
+                d[i] += s50 * 0.08f + fizz[i] * s50 * s50 * 0.22f;
+            }
+            return Loud("lamp_hum", d, -9.6f);
+        }
+
+        /// <summary>
+        /// The air of the stairwell (a 12 s loop, too long to catch repeating): the shaft's low breath swelling slowly,
+        /// a thinner draught over it out of step, the mains somewhere in the walls.
+        /// </summary>
+        static AudioClip BuildRoomTone()
+        {
+            const float len = 12f;
+            int n = S(len), fade = S(1f);
+            var shaft = NoiseBuf(n + fade); Lowpass(shaft, 180f); Lowpass(shaft, 400f);
+            var draught = NoiseBuf(n + fade); Bandpass(draught, 640f, 1.2f);
+            shaft = Level(Seamless(shaft, fade));
+            draught = Level(Seamless(draught, fade));
             var d = new float[n];
             for (int i = 0; i < n; i++)
             {
-                float t = i / (float)Rate;
-                float latch = t > 0.02f ? Ring(t - 0.02f, 3100f, 0.02f) * 0.25f : 0f;
-                d[i] = Ring(t, 62f, 0.16f) + Ring(t, 118f, 0.08f) * 0.5f + low[i] * Mathf.Exp(-t / 0.09f) * 5f + latch;
+                float t = i / (float)Rate, c = TwoPi * t / len; // whole cycles in the loop
+                d[i] = shaft[i] * (1f + 0.2f * Mathf.Sin(c) + 0.12f * Mathf.Sin(3f * c + 1f))
+                     + draught[i] * 0.06f * (1f + 0.7f * Mathf.Sin(2f * c + 2f))
+                     + 0.025f * Mathf.Sin(TwoPi * 50f * t) + 0.012f * Mathf.Sin(TwoPi * 100f * t);
             }
-            return Clip("door_slam", d, 0.95f);
+            return Loud("room_tone", d, -16.6f);
+        }
+
+        /// <summary>
+        /// A flat's steel door with its padding: the leaf hits the frame and springs back on the lock, the panel booms,
+        /// the latch snaps, the chain and the plaster settle after it.
+        /// </summary>
+        static AudioClip BuildDoorSlam()
+        {
+            int n = S(1.1f);
+            var force = new float[n];
+            Pulse(force, 0f, 0.003f, 1f);
+            Pulse(force, 0.024f, 0.005f, 0.45f);
+            var d = new float[n];
+            Strike(d, force, (57f, 0.17f, 0.9f), (88f, 0.13f, 0.7f), (141f, 0.09f, 0.6f), (233f, 0.07f, 0.55f),
+                             (378f, 0.045f, 0.35f), (655f, 0.025f, 0.3f), (1120f, 0.014f, 0.2f));
+            var air = NoiseBuf(n); Lowpass(air, 300f); Lowpass(air, 450f); Level(air);
+            var crack = NoiseBuf(n); Bandpass(crack, 900f, 0.6f); Level(crack);
+            for (int i = 0; i < n; i++) d[i] += air[i] * Mathf.Exp(-i / (0.08f * Rate)) * 0.9f + crack[i] * Mathf.Exp(-i / (0.02f * Rate)) * 0.7f;
+            AddTick(d, 0.027f, 0.5f, 3100f, 1500f); // the latch
+            for (int k = 0; k < 8; k++)
+            {
+                float t = R(0.05f, 0.4f);
+                AddTick(d, t, 0.2f * Mathf.Exp(-t / 0.15f), R(2300f, 4200f), R(1100f, 1900f)); // the chain
+            }
+            Grit(d, 0.04f, 0.45f, 30, 2700f, 0.06f); // plaster
+            return Loud("door_slam", d, -10.1f);
+        }
+
+        /// <summary>
+        /// A courier's rubber sole on a concrete step: the heel comes down, the foot rolls onto its ball a tenth of a
+        /// second later, sand crunches under both.
+        /// </summary>
+        static AudioClip BuildPlayerStep(int v)
+        {
+            int n = S(0.36f);
+            float toe = R(0.08f, 0.12f), weight = R(0.3f, 0.5f);
+            var force = new float[n];
+            Pulse(force, 0f, R(0.0025f, 0.004f), 1f);
+            Pulse(force, toe, R(0.005f, 0.008f), weight);
+            var d = new float[n];
+            Strike(d, force, (R(78f, 98f), 0.03f, 0.4f), (R(165f, 205f), 0.018f, 0.5f), (R(330f, 400f), 0.011f, 0.7f),
+                             (R(640f, 780f), 0.007f, 0.6f), (R(1250f, 1500f), 0.004f, 0.5f));
+            var sole = NoiseBuf(n); Bandpass(sole, R(950f, 1400f), 0.7f); Level(sole);
+            var brush = NoiseBuf(n); Bandpass(brush, R(2300f, 3200f), 0.9f); Level(brush);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, roll = t - toe + 0.02f;
+                d[i] += sole[i] * Mathf.Exp(-t / 0.011f) * 1.5f;
+                if (roll > 0f) d[i] += (sole[i] * 0.5f + brush[i] * 0.45f) * Mathf.Min(1f, roll / 0.02f) * Mathf.Exp(-roll / 0.035f);
+            }
+            Grit(d, 0f, toe + 0.09f, 16, R(3400f, 5000f), R(0.12f, 0.24f));
+            return Loud("step_" + v, d, -13.5f);
+        }
+
+        /// <summary>
+        /// Its step: bare and far too heavy. The flesh slaps the concrete, the flight under it booms, then the foot is
+        /// dragged on in jerks and the nails click over the edge of the tread. The boom and the low half of the drag
+        /// are what is left of it four floors away.
+        /// </summary>
+        static AudioClip BuildCreatureStep(int v)
+        {
+            int n = S(0.9f);
+            var force = new float[n];
+            Pulse(force, 0f, R(0.004f, 0.006f), 1f);
+            Pulse(force, R(0.045f, 0.07f), 0.02f, R(0.35f, 0.55f));
+            var d = new float[n];
+            Strike(d, force, (R(46f, 56f), 0.13f, 0.6f), (R(96f, 116f), 0.08f, 0.7f), (R(205f, 250f), 0.045f, 0.7f), (R(390f, 470f), 0.03f, 0.7f));
+            var flesh = NoiseBuf(n); Bandpass(flesh, R(480f, 650f), 0.8f); Level(flesh);
+            var wet = NoiseBuf(n); Bandpass(wet, R(1500f, 1900f), 1.2f); Level(wet);
+            var scrape = NoiseBuf(n); Bandpass(scrape, R(1100f, 1500f), 1.1f); Level(scrape);
+            var skin = NoiseBuf(n); Bandpass(skin, R(2600f, 3400f), 2f); Level(skin);
+            var rub = NoiseBuf(n); Bandpass(rub, R(200f, 280f), 1f); Level(rub);
+            float start = R(0.16f, 0.23f), length = R(0.28f, 0.45f), grip = 0f, pull = 0f, hold = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, p = (t - start) / length;
+                d[i] += flesh[i] * Mathf.Exp(-t / 0.024f) * 1.2f + wet[i] * Mathf.Exp(-t / 0.009f) * 0.6f;
+                if (p <= 0f || p >= 1f) continue;
+                if ((hold -= 1f / Rate) <= 0f) // the skin catches and lets go
+                {
+                    hold = R(0.012f, 0.045f);
+                    pull = R(0f, 1f) < 0.3f ? 0.1f : R(0.4f, 1f);
+                }
+                grip += (pull - grip) * 0.006f;
+                d[i] += Mathf.Sin(p * Mathf.PI) * grip * (scrape[i] * 0.75f + skin[i] * 0.35f + rub[i] * 0.45f);
+            }
+            for (int k = 0, nails = 3 + rng.Next(3); k < nails; k++)
+                AddTick(d, start + length * R(0.75f, 1.05f), R(0.06f, 0.16f), R(3600f, 5200f), R(2000f, 2900f));
+            return Loud("creature_step_" + v, d, -11.7f);
+        }
+
+        /// <summary>
+        /// Its steps when it lunges: no drag, the bare sole slapped down on the next tread, quick and hard, and the
+        /// nails scrabbling for a hold. Three or four to a second, they read as running.
+        /// </summary>
+        static AudioClip BuildCreatureRush(int v)
+        {
+            int n = S(0.36f);
+            var force = new float[n];
+            Pulse(force, 0f, R(0.003f, 0.004f), 1f);
+            var d = new float[n];
+            Strike(d, force, (R(60f, 74f), 0.06f, 0.5f), (R(140f, 170f), 0.035f, 0.8f), (R(300f, 360f), 0.025f, 1f), (R(620f, 760f), 0.014f, 0.7f));
+            var slap = NoiseBuf(n); Bandpass(slap, R(800f, 1100f), 0.7f); Level(slap);
+            for (int i = 0; i < n; i++) d[i] += slap[i] * Mathf.Exp(-i / (0.015f * Rate)) * 1.5f;
+            for (int k = 0, nails = 4 + rng.Next(3); k < nails; k++)
+                AddTick(d, R(0.02f, 0.13f), R(0.1f, 0.26f), R(3400f, 5000f), R(1900f, 2800f));
+            return Loud("creature_rush_" + v, d, -11.8f);
+        }
+
+        /// <summary>
+        /// Its breath: a thin pull through a narrow throat, a stop, and a long fall of air over something loose in there
+        /// that rattles in separate beats, too slow to be a voice.
+        /// </summary>
+        static AudioClip BuildBreath(int v)
+        {
+            float pullFor = R(0.7f, 0.85f), letGo = 0.03f + pullFor + R(0.12f, 0.22f), fallFor = R(1.1f, 1.3f);
+            int n = S(letGo + fallFor + 0.05f);
+            var thin = Throat(NoiseBuf(n), (680f, 2.5f, 0.8f), (1450f, 3f, 0.8f), (3000f, 3f, 0.45f));
+            var air = Throat(NoiseBuf(n), (340f, 1.8f, 1.5f), (880f, 3f, 0.6f), (2100f, 3f, 0.25f));
+            var beats = new float[n];
+            for (float t = letGo + 0.06f; t < letGo + fallFor * 0.92f; t += 1f / R(22f, 44f)) beats[S(t)] = R(0.4f, 1f);
+            var rattle = Throat(beats, (300f, 5f, 1f), (790f, 6f, 0.7f), (1850f, 7f, 0.35f));
+            var d = new float[n];
+            float shiver = R(4.5f, 7f);
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, a = (t - 0.03f) / pullFor, b = (t - letGo) / fallFor;
+                if (a > 0f && a < 1f) d[i] += thin[i] * Mathf.Pow(a, 1.3f) * (1f - Mathf.Pow(a, 10f)) * 0.5f;
+                if (b > 0f && b < 1f)
+                    d[i] += (air[i] + rattle[i] * 0.8f) * Mathf.Min(1f, b / 0.07f) * Mathf.Pow(1f - b, 1.2f) * (0.85f + 0.15f * Mathf.Sin(TwoPi * shiver * t));
+            }
+            return Loud("breath_" + v, d, -13.7f);
+        }
+
+        /// <summary>One quick breath of the player (≈1 s): in through the mouth, out lower.</summary>
+        static AudioClip BuildPlayerBreath(int v)
+        {
+            var d = new float[S(1.1f)];
+            float taken = R(0.36f, 0.45f), gap = R(0.03f, 0.09f);
+            Inhale(d, 0f, taken, 0.6f);
+            Exhale(d, taken + gap, R(0.45f, 0.55f), 1f);
+            return Loud("player_breath_" + v, d, -11.4f);
+        }
+
+        /// <summary>A breath taken and held, to listen.</summary>
+        static AudioClip BuildBreathIn()
+        {
+            var d = new float[S(0.5f)];
+            Inhale(d, 0f, 0.48f, 1f);
+            return Loud("breath_in", d, -10.8f);
+        }
+
+        /// <summary>…and let go.</summary>
+        static AudioClip BuildBreathOut()
+        {
+            var d = new float[S(1f)];
+            Exhale(d, 0f, 0.95f, 1f);
+            return Loud("breath_out", d, -12.8f);
+        }
+
+        static void Inhale(float[] d, float start, float seconds, float amp)
+        {
+            int s0 = S(start), n = Mathf.Min(S(seconds), d.Length - s0);
+            var air = Throat(NoiseBuf(n), (1350f, 1.8f, 0.7f), (2700f, 2.2f, 0.7f), (5000f, 1.8f, 0.4f));
+            for (int i = 0; i < n; i++)
+            {
+                float p = i / (float)n; // swells, then shuts: the chest is full
+                d[s0 + i] += amp * air[i] * Mathf.Pow(p, 0.8f) * (1f - Mathf.Pow(p, 6f));
+            }
+        }
+
+        static void Exhale(float[] d, float start, float seconds, float amp)
+        {
+            int s0 = S(start), n = Mathf.Min(S(seconds), d.Length - s0);
+            var air = Throat(NoiseBuf(n), (620f, 1.8f, 1f), (1300f, 2.2f, 0.65f), (2500f, 2.5f, 0.35f), (4200f, 2f, 0.18f));
+            float flutter = R(5f, 8f);
+            for (int i = 0; i < n; i++)
+            {
+                float p = i / (float)n, t = i / (float)Rate;
+                d[s0 + i] += amp * air[i] * Mathf.Min(1f, p / 0.1f) * Mathf.Pow(1f - p, 1.4f) * (0.92f + 0.08f * Mathf.Sin(TwoPi * flutter * t));
+            }
         }
 
         // ----- life behind the doors -----
@@ -442,22 +570,6 @@ namespace Stairlight
             return Clip("drip_" + v, d, 0.6f);
         }
 
-        /// <summary>One quick breath of the player (≈1 s): an airy inhale, then a lower exhale.</summary>
-        static AudioClip BuildPlayerBreath(int v)
-        {
-            int n = S(1.1f);
-            var inhale = NoiseBuf(n); Bandpass(inhale, R(1600f, 2100f), 0.9f);
-            var exhale = NoiseBuf(n); Bandpass(exhale, R(700f, 950f), 0.8f);
-            float inEnd = R(0.38f, 0.46f), outStart = inEnd + R(0.04f, 0.1f), outEnd = Mathf.Min(1.08f, outStart + R(0.45f, 0.55f));
-            var d = new float[n];
-            for (int i = 0; i < n; i++)
-            {
-                float t = i / (float)Rate;
-                d[i] = inhale[i] * Env(t, 0f, inEnd) * 0.55f + exhale[i] * Env(t, outStart, outEnd);
-            }
-            return Clip("player_breath_" + v, d, 0.7f);
-        }
-
         // ----- later levels: the things the player carries and kicks -----
 
         /// <summary>A match: the rasp along the box, the head catching with a soft whoomp, a little crackle.</summary>
@@ -482,16 +594,18 @@ namespace Stairlight
         static AudioClip BuildDoorBell()
         {
             int n = S(1.6f);
-            var d = new float[n];
+            float[] d = new float[n], stroke = new float[S(0.8f)];
+            for (int i = 0; i < stroke.Length; i++)
+            {
+                float t = i / (float)Rate;
+                stroke[i] = Ring(t, 1870f, 0.09f) + Ring(t, 2490f, 0.06f) * 0.6f + Ring(t, 4130f, 0.03f) * 0.3f;
+            }
             for (float t0 = 0.01f; t0 < 1.15f; t0 += 1f / 22f)
             {
                 int s0 = S(t0);
                 float amp = R(0.8f, 1f);
-                for (int i = s0; i < n; i++)
-                {
-                    float t = (i - s0) / (float)Rate;
-                    d[i] += amp * (Ring(t, 1870f, 0.09f) + Ring(t, 2490f, 0.06f) * 0.6f + Ring(t, 4130f, 0.03f) * 0.3f + N() * Mathf.Exp(-t / 0.0008f) * 0.4f);
-                }
+                for (int i = 0; i < stroke.Length && s0 + i < n; i++) d[s0 + i] += amp * stroke[i];
+                for (int i = 0; i < S(0.008f); i++) d[s0 + i] += amp * N() * Mathf.Exp(-i / (0.0008f * Rate)) * 0.4f;
             }
             Lowpass(d, 3200f); // behind the door
             return Clip("door_bell", d, 0.85f);
@@ -520,7 +634,7 @@ namespace Stairlight
                 d[i] = buzz + hit;
             }
             AddTick(d, clack + 0.016f, 0.4f, 2900f, 1400f); // the lever bounces once
-            return Clip("breaker_trip", d, 0.95f);
+            return Loud("breaker_trip", d, -8.6f);
         }
 
         /// <summary>A bunch of keys, then the lock turning twice.</summary>
@@ -608,7 +722,7 @@ namespace Stairlight
                 {
                     int s0 = S(shake + R(0f, 0.09f));
                     float f = R(1300f, 2600f), amp = R(0.3f, 0.8f);
-                    for (int i = s0; i < d.Length; i++)
+                    for (int i = s0, end = Mathf.Min(d.Length, s0 + S(0.08f)); i < end; i++)
                     {
                         float t = (i - s0) / (float)Rate;
                         d[i] += amp * (N() * Mathf.Exp(-t / 0.0004f) * 0.7f + Ring(t, f, 0.004f) * 0.6f + Ring(t, 420f, 0.006f) * 0.4f);
@@ -940,7 +1054,216 @@ namespace Stairlight
             return Clip("crow_" + v, d, 0.7f);
         }
 
+        // ----- the arrival, the money, the fall, the weather -----
+
+        /// <summary>The steel street door on its closer: the leaf booms into the frame, the maglock grabs it, the frame shivers.</summary>
+        static AudioClip BuildStreetDoor()
+        {
+            int n = S(1.4f);
+            var body = NoiseBuf(n); Lowpass(body, 260f); Lowpass(body, 380f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate;
+                d[i] = N() * Mathf.Exp(-t / 0.003f) * 0.5f + body[i] * Mathf.Exp(-t / 0.11f) * 6f
+                     + Ring(t, 54f, 0.22f) + Ring(t, 131f, 0.16f) * 0.6f + Ring(t, 347f, 0.12f) * 0.35f + Ring(t, 905f, 0.07f) * 0.2f;
+            }
+            AddRelayHit(d, 0.07f, 0.4f); // the magnet
+            for (int k = 0; k < 5; k++) AddTick(d, R(0.1f, 0.4f), R(0.06f, 0.15f), R(1500f, 2600f), R(700f, 1200f));
+            return Clip("street_door", d, 0.95f);
+        }
+
+        /// <summary>A phone in a jacket pocket: two bursts of the vibration motor against cloth and keys.</summary>
+        static AudioClip BuildPhoneBuzz()
+        {
+            int n = S(1f);
+            var cloth = NoiseBuf(n); Bandpass(cloth, 420f, 1f);
+            var d = new float[n];
+            float phase = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, env = 0f;
+                foreach (float t0 in new[] { 0f, 0.48f }) // the motor spins up and runs down
+                    if (t > t0 && t < t0 + 0.42f) env = Mathf.Min(1f, (t - t0) / 0.04f) * Mathf.Min(1f, (t0 + 0.42f - t) / 0.08f);
+                phase += TwoPi * 172f * (0.8f + 0.2f * env) / Rate;
+                float s = Mathf.Sin(phase);
+                d[i] = env * (s * 0.6f + Mathf.Max(0f, s) * Mathf.Max(0f, s) * 0.5f + Mathf.Sin(2f * phase) * 0.25f + cloth[i] * Mathf.Max(0f, s) * 1.5f);
+            }
+            return Clip("phone_buzz", d, 0.5f);
+        }
+
+        /// <summary>A few coins and a folded note into a palm.</summary>
+        static AudioClip BuildCoins()
+        {
+            int n = S(0.8f);
+            var paper = NoiseBuf(n); Bandpass(paper, 3000f, 0.9f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++) d[i] = paper[i] * Env(i / (float)Rate, 0f, 0.22f) * 0.5f;
+            for (int k = 0; k < 6; k++)
+            {
+                int s0 = S(0.16f + 0.07f * k + R(0f, 0.04f));
+                float f = R(4300f, 6200f), amp = R(0.35f, 0.8f);
+                for (int i = s0; i < n; i++)
+                {
+                    float t = (i - s0) / (float)Rate;
+                    d[i] += amp * (Ring(t, f, 0.06f) * 0.6f + Ring(t, f * 1.47f, 0.04f) * 0.4f + Ring(t, f * 2.09f, 0.02f) * 0.25f
+                                   + N() * Mathf.Exp(-t / 0.0004f) * 0.4f);
+                }
+            }
+            return Clip("coins", d, 0.6f);
+        }
+
+        /// <summary>A cardboard box set down on a rubber mat: a hollow pat and a short slide.</summary>
+        static AudioClip BuildBoxDown()
+        {
+            int n = S(0.5f);
+            var board = NoiseBuf(n); Lowpass(board, 900f); Lowpass(board, 1200f);
+            var slide = NoiseBuf(n); Bandpass(slide, 1500f, 0.8f);
+            var d = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, t2 = t - 0.045f; // one edge, then the whole bottom
+                d[i] = board[i] * Mathf.Exp(-t / 0.012f) * 1.5f + Ring(t, 190f, 0.02f) * 0.4f + slide[i] * Env(t, 0.12f, 0.34f) * 0.35f;
+                if (t2 > 0f) d[i] += board[i] * Mathf.Exp(-t2 / 0.03f) * 4f + Ring(t2, 118f, 0.045f) * 0.9f + Ring(t2, 265f, 0.025f) * 0.4f;
+            }
+            return Clip("box_down", d, 0.8f);
+        }
+
+        /// <summary>Down on the concrete steps: a shin, then the body and the bag, a palm slapping the edge, cloth.</summary>
+        static AudioClip BuildFall()
+        {
+            int n = S(1.1f);
+            var flesh = NoiseBuf(n); Lowpass(flesh, 500f); Lowpass(flesh, 700f);
+            var slap = NoiseBuf(n); Bandpass(slap, 1300f, 0.8f);
+            var cloth = NoiseBuf(n); Bandpass(cloth, 2400f, 0.7f);
+            var d = new float[n];
+            foreach (var (t0, amp, f) in new[] { (0f, 0.45f, 105f), (0.16f, 1f, 64f), (0.3f, 0.4f, 88f) })
+                for (int i = S(t0); i < n; i++)
+                {
+                    float t = i / (float)Rate - t0;
+                    d[i] += amp * (Ring(t, f, 0.07f) + flesh[i] * Mathf.Exp(-t / 0.05f) * 4f);
+                }
+            for (int i = 0; i < n; i++)
+            {
+                float t = i / (float)Rate, ts = t - 0.24f;
+                d[i] += cloth[i] * (Env(t, 0.05f, 0.6f) + Env(t, 0.55f, 1.05f) * 0.6f) * 0.5f;
+                if (ts > 0f) d[i] += slap[i] * Mathf.Exp(-ts / 0.012f) * 1.6f;
+            }
+            return Clip("fall", d, 0.95f);
+        }
+
+        /// <summary>A gust at an old window frame: the air swells, a thin whistle in the gap rises and falls with it.</summary>
+        static AudioClip BuildWind(int v)
+        {
+            float len = R(4.5f, 6f), swell = R(0.35f, 0.55f), whistle = R(620f, 780f);
+            int n = S(len);
+            var low = NoiseBuf(n); Lowpass(low, 260f); Lowpass(low, 420f);
+            var mid = NoiseBuf(n); Bandpass(mid, 560f, 1f);
+            var d = new float[n];
+            float phase = 0f, rough = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float p = i / (float)n, t = i / (float)Rate;
+                float env = Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(p, Mathf.Log(0.5f) / Mathf.Log(swell))), 1.5f);
+                rough += (N() - rough) * 0.0008f; // slow drift: no two moments of a gust are alike
+                float gust = env * (0.75f + 0.25f * Mathf.Sin(TwoPi * 0.9f * t + v) + 6f * rough);
+                phase += TwoPi * whistle * (0.85f + 0.3f * gust) / Rate;
+                d[i] = low[i] * gust * 3f + mid[i] * gust * gust * 0.9f + Mathf.Sin(phase) * gust * gust * gust * 0.05f;
+            }
+            return Clip("wind_" + v, d, 0.6f);
+        }
+
         // ---------- helpers ----------
+
+        /// <summary>A push of `seconds` starting at t0 with a total of `amount`: the softer (longer) it is, the fewer highs it wakes.</summary>
+        static void Pulse(float[] force, float t0, float seconds, float amount)
+        {
+            int s0 = S(t0), n = S(seconds);
+            for (int i = 0; i < n && s0 + i < force.Length; i++)
+                force[s0 + i] += amount / n * (1f - Mathf.Cos(TwoPi * (i + 0.5f) / n));
+        }
+
+        /// <summary>A struck body: `force` rings each of its modes (Hz, decay in seconds, gain).</summary>
+        static void Strike(float[] d, float[] force, params (float f, float decay, float gain)[] modes)
+        {
+            foreach (var (f, decay, gain) in modes)
+            {
+                float w = TwoPi * f / Rate, r = Mathf.Exp(-1f / (decay * Rate));
+                float a1 = 2f * r * Mathf.Cos(w), a2 = -r * r, b = gain * Mathf.Sin(w), x1 = 0f, y1 = 0f, y2 = 0f;
+                for (int i = 0; i < d.Length; i++)
+                {
+                    float y = a1 * y1 + a2 * y2 + b * x1;
+                    x1 = force[i];
+                    y2 = y1; y1 = y;
+                    d[i] += y;
+                }
+            }
+        }
+
+        /// <summary>Sand or plaster: `grains` tiny impacts between two moments, most of them early and faint.</summary>
+        static void Grit(float[] d, float from, float to, int grains, float f0, float amp)
+        {
+            var g = new float[d.Length];
+            for (int k = 0; k < grains; k++)
+            {
+                float early = R(0f, 1f), size = R(0f, 1f);
+                g[Mathf.Min(S(Mathf.Lerp(from, to, early * early)), g.Length - 1)] += (N() > 0f ? 1f : -1f) * (0.1f + 0.9f * size * size * size);
+            }
+            Bandpass(g, f0, 2f);
+            Level(g);
+            for (int i = 0; i < d.Length; i++) d[i] += g[i] * amp;
+        }
+
+        /// <summary>`source` through a throat: its formants (Hz, Q, gain) side by side, peak 1.</summary>
+        static float[] Throat(float[] source, params (float f, float q, float gain)[] formants)
+        {
+            var o = new float[source.Length];
+            foreach (var (f, q, gain) in formants)
+            {
+                var band = (float[])source.Clone();
+                Bandpass(band, f, q);
+                for (int i = 0; i < o.Length; i++) o[i] += band[i] * gain;
+            }
+            return Level(o);
+        }
+
+        /// <summary>Scaled in place to a peak of 1, so parts are mixed by plain weights.</summary>
+        static float[] Level(float[] d)
+        {
+            float peak = 1e-9f;
+            foreach (float x in d) peak = Mathf.Max(peak, Mathf.Abs(x));
+            for (int i = 0; i < d.Length; i++) d[i] /= peak;
+            return d;
+        }
+
+        /// <summary>The last `fade` samples laid over the first ones (equal power), so the loop point is inside the recording.</summary>
+        static float[] Seamless(float[] d, int fade)
+        {
+            var o = d[..^fade];
+            for (int i = 0; i < fade; i++)
+            {
+                float p = i / (float)fade * Mathf.PI * 0.5f;
+                o[i] = d[i] * Mathf.Sin(p) + d[o.Length + i] * Mathf.Cos(p);
+            }
+            return o;
+        }
+
+        /// <summary>The loudest 50 ms as the ear weighs it (BS.1770), mean square.</summary>
+        static float Loudest(float[] d, int rate)
+        {
+            var ear = new MixMeter.KWeighting(rate);
+            int window = Mathf.Min(rate / 20, d.Length);
+            var squares = new double[d.Length];
+            double sum = 0.0, max = 1e-12;
+            for (int i = 0; i < d.Length; i++)
+            {
+                double y = ear.Process(d[i]);
+                sum += squares[i] = y * y;
+                if (i >= window) sum -= squares[i - window];
+                max = System.Math.Max(max, sum);
+            }
+            return (float)(max / window);
+        }
 
         /// <summary>Through a door: only the lows get out.</summary>
         static void Muffle(float[] d, float cutoff)
@@ -952,7 +1275,8 @@ namespace Stairlight
         static float N() => (float)(rng.NextDouble() * 2.0 - 1.0);
         static float R(float a, float b) => a + (float)rng.NextDouble() * (b - a);
         static int S(float seconds) => Mathf.CeilToInt(seconds * Rate);
-        static float Ring(float t, float freq, float decay) => Mathf.Sin(TwoPi * freq * t) * Mathf.Exp(-t / decay);
+        static float Ring(float t, float freq, float decay) =>
+            t > 12f * decay ? 0f : Mathf.Sin(TwoPi * freq * t) * Mathf.Exp(-t / decay); // past 12 decays it is under -100 dB
 
         static float Env(float t, float start, float end)
         {
@@ -992,6 +1316,23 @@ namespace Stairlight
                 x2 = x1; x1 = x; y2 = y1; y1 = y;
                 d[i] = y;
             }
+        }
+
+        /// <summary>
+        /// A clip whose loudest moment is `db` to the ear, whatever its peaks are: takes of one sound match each other, and
+        /// what the mix and the creature's distance are tuned to stays put when a sound is made anew.
+        /// </summary>
+        static AudioClip Loud(string name, float[] d, float db)
+        {
+            float gain = Mathf.Pow(10f, db / 20f) / Mathf.Sqrt(Loudest(d, Rate)), peak = 0f;
+            for (int i = 0; i < d.Length; i++)
+            {
+                float x = d[i] * gain, over = Mathf.Abs(x) - 0.7f;
+                if (over > 0f) x = Mathf.Sign(x) * (0.7f + 0.28f * (float)System.Math.Tanh(over / 0.28f)); // a blow too sharp for full scale is rounded off, not turned down
+                d[i] = x;
+                peak = Mathf.Max(peak, Mathf.Abs(x));
+            }
+            return Clip(name, d, peak);
         }
 
         static AudioClip Clip(string name, float[] d, float peak = 0.9f)

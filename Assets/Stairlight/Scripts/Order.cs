@@ -160,8 +160,7 @@ namespace Stairlight
             }
             if (Status == State.Handed)
             {
-                inside.pitch = 1.7f;
-                inside.PlayOneShot(Sfx.Keys, 0.35f); // change
+                Door.Play(Sfx.Coins, 0.5f); // change, out on the landing: not through the door
                 director.OnOrder(this);
             }
             else if (Status == State.Missed) director.OnOrder(this);

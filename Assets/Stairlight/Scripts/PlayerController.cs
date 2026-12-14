@@ -204,6 +204,8 @@ namespace Stairlight
 
             // Listen: stand still, the world goes quiet, the creature gets clearer
             IsListening = CanMove && (listen.IsPressed() || BotListen);
+            if (IsListening && ListenSeconds == 0f) breath.PlayOneShot(Sfx.BreathIn, Mathf.Lerp(0.2f, 0.4f, Fear)); // held from here…
+            else if (!IsListening && CanMove && ListenSeconds > 0.8f) breath.PlayOneShot(Sfx.BreathOut, Mathf.Lerp(0.25f, 0.6f, Fear)); // …and let go
             ListenSeconds = IsListening ? ListenSeconds + dt : 0f;
 
             // Move
@@ -317,7 +319,8 @@ namespace Stairlight
             Trips++;
             velocity = Vector3.zero;
             stepAccum = 0f;
-            Sfx.PlayVaried(steps, Sfx.PlayerSteps, ref lastStep, 1f, 0.7f, 0.02f);
+            steps.pitch = Random.Range(0.96f, 1.04f);
+            steps.PlayOneShot(Sfx.Fall, 1f);
             Sfx.PlayVaried(breath, Sfx.PlayerBreaths, ref lastBreath, 0.8f, 1.12f, 0.03f);
         }
 

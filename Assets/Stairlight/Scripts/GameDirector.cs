@@ -132,14 +132,14 @@ namespace Stairlight
         // Out: white, then black, then the last words.
         const float WhiteSeconds = 1.8f, BlackAt = 3.5f, OutTextAt = 6f;
 
-        AudioSource ambience, inside;
+        AudioSource ambience, inside, pocket; // pocket: the phone and the money on you
         Items items;
         Breaker breaker;
         GameMenu menu;
         Scare scare;
         LensDistortion lens;
         Texture2D peepholeMask;
-        float phaseTime, runTime, darkTime, lastMargin = -1f, introSeconds, overlay;
+        float phaseTime, runTime, darkTime, lastMargin = -1f, introSeconds, overlay, echo;
         int presses, seedUsed, noises, rings, hides;
         bool showDebug, peephole, hiding, shiftRecord;
         // The kiosk: what this attempt took from the stock, given back unused when it ends. Bots keep out of the wallet.
@@ -191,6 +191,7 @@ namespace Stairlight
             LightButton.GlobalDisabled = false;
             Mix.Init();
             Mix.SetListenDuck(0f); // exposed params outlive the scene: reset after a restart
+            Mix.SetEcho(0f);
             Sfx.Init();
             SetupRendering();
 
@@ -241,7 +242,12 @@ namespace Stairlight
             ambience.volume = 0.35f;
             Mix.Route(ambience, Bus.Ambience);
             ambience.Play();
+            pocket = gameObject.AddComponent<AudioSource>();
+            pocket.playOnAwake = false;
+            pocket.spatialBlend = 0f;
+            Mix.Route(pocket, Bus.Player);
             if (IsMorning) SetupMorning();
+            else StartCoroutine(NightWind());
 
             menu = gameObject.AddComponent<GameMenu>();
             menu.Setup(this);
@@ -357,6 +363,9 @@ namespace Stairlight
             }
 
             Mix.SetListenDuck(Player.ListenFocus * 1.5f); // full −14 dB after 2 s of listening
+            bool walledIn = peephole || Stairwell.Lift != null && Stairwell.Lift.PlayerInside; // a flat, a cabin: the stairwell is outside
+            echo = Mathf.MoveTowards(echo, walledIn ? -12f : 0f, dt * 24f);
+            Mix.SetEcho(echo);
 
             // Closer than FearDistance floors, the player's breathing and steps speed up. Frozen at the end.
             float fear = IsMorning ? 0f : Mathf.Clamp01((FearDistance - Creature.Distance) / (FearDistance - 0.4f));
@@ -380,6 +389,7 @@ namespace Stairlight
                 case Phase.Caught:
                 case Phase.Home:
                 case Phase.Out:
+                    if (Current == Phase.Caught) ambience.volume = Mathf.MoveTowards(ambience.volume, 0f, dt * 0.35f); // dead quiet, then it breathes
                     if (AwaitsRestart && !botRun && Current != Phase.Out)
                     {
                         var pad = Gamepad.current;
@@ -494,6 +504,7 @@ namespace Stairlight
         {
             Current = phase;
             phaseTime = 0f;
+            if (phase == Phase.Intro && !IsMorning) StartCoroutine(Arrive());
         }
 
         // ---------- events ----------
@@ -838,8 +849,15 @@ namespace Stairlight
         void Buy(bool match)
         {
             if (Prefs.Buy(match ? MatchPrice : ChargePrice, match ? 1 : 0, match ? 0f : ChargeSeconds))
+            {
                 Notify(match ? "Куплена спичка" : $"Куплен заряд: +{ChargeSeconds:0} с фонарика");
-            else Notify("Не хватает чаевых");
+                pocket.PlayOneShot(Sfx.Coins, 0.5f);
+            }
+            else
+            {
+                Notify("Не хватает чаевых");
+                pocket.PlayOneShot(Sfx.ButtonClick, 0.4f);
+            }
         }
 
         /// <summary>The end screen's kiosk lines: the wallet, the prices, what waits for the next attempt.</summary>
@@ -868,6 +886,37 @@ namespace Stairlight
             yield return new WaitForSeconds(LampByItselfAt - PeepholeAt);
             // Nobody pressed it.
             Stairwell.Lamps[Stairwell.Lamps.Count - 1].TurnOn(10f);
+        }
+
+        // ---------- the night ----------
+
+        /// <summary>In off the street: the door falls shut behind you and the stairwell answers; then the phone buzzes with the order.</summary>
+        IEnumerator Arrive()
+        {
+            yield return new WaitForSeconds(0.2f);
+            var door = Sfx.Make3D(new GameObject("Street_Door_Sound"), 2f, 30f, Bus.World);
+            door.transform.SetParent(transform);
+            door.transform.position = Stairwell.ExitDoor.position + Vector3.up * 1.2f;
+            door.PlayOneShot(Sfx.StreetDoor, 0.8f);
+            yield return new WaitForSeconds(1.3f);
+            pocket.PlayOneShot(Sfx.PhoneBuzz, 0.3f);
+        }
+
+        /// <summary>Wind in the window of the nearest middle landing, now and then; never over a player who is listening.</summary>
+        IEnumerator NightWind()
+        {
+            var src = Sfx.Make3D(new GameObject("Wind"), 1.5f, 14f, Bus.Ambience);
+            src.transform.SetParent(transform);
+            int last = -1;
+            while (true)
+            {
+                yield return new WaitForSeconds(Random.Range(9f, 22f));
+                if (Player.IsListening || Current == Phase.Caught) continue;
+                float f = Mathf.Max(0f, Mathf.Floor(Stairwell.FloorAt(Player.transform.position.y))) + 0.5f;
+                src.transform.position = Stairwell.transform.TransformPoint(
+                    new Vector3(Stairwell.Width * 0.5f, f * Stairwell.FloorHeight + 1.3f, Stairwell.LandingDepth + Stairwell.FlightRun + Stairwell.MidDepth));
+                Sfx.PlayVaried(src, Sfx.Winds, ref last, 0.7f, 1f, 0.08f, 3f);
+            }
         }
 
         // ---------- the morning ----------
@@ -923,7 +972,7 @@ namespace Stairlight
             go.transform.position = Stairwell.ExitDoor.position + Vector3.up * 1.2f;
             src.PlayOneShot(Sfx.ExitBuzz, 0.6f);
             yield return new WaitForSeconds(1.4f);
-            src.PlayOneShot(Sfx.DoorSlam, 0.55f);
+            src.PlayOneShot(Sfx.StreetDoor, 0.55f);
 
             // It is still down there. It never woke up.
             while (Current == Phase.Playing && Stairwell.FloorAt(Player.transform.position.y) > 0.6f) yield return null;

@@ -136,8 +136,8 @@ namespace Stairlight
         /// <summary>A box set down on the mat.</summary>
         public void PutDown()
         {
-            src.pitch = 0.8f;
-            src.PlayOneShot(Sfx.Rummage[0], 0.35f);
+            src.pitch = Random.Range(0.95f, 1.05f);
+            src.PlayOneShot(Sfx.BoxDown, 0.6f);
         }
 
         /// <summary>Out onto the landing as far as the chain lets it.</summary>

@@ -167,6 +167,8 @@ namespace Stairlight
             if (on && PhoneCharge <= 0f)
             {
                 ChangedAt = Time.time; // the HUD says it is dead
+                src.pitch = 1f;
+                src.PlayOneShot(Sfx.ButtonClick, 0.2f); // the side button, and nothing
                 return;
             }
             phoneLeft = on ? PhoneBurst : 0f;

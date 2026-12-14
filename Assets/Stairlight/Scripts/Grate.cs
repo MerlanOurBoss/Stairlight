@@ -76,8 +76,8 @@ namespace Stairlight
             drag = Sfx.Make3D(gameObject, 1f, 16f, Bus.World);
             drag.clip = Sfx.GateDrag;
             drag.loop = true;
-            rattle = Sfx.Make3D(gameObject, 2f, 40f, Bus.Creature); // its sound: listening clears it up, never ducks it
-            crash = Sfx.Make3D(gameObject, 6f, 60f, Bus.Creature);  // the blows and the break: heard from floors away
+            rattle = Sfx.Make3D(gameObject, 2f, 40f, Bus.Gate); // its sound: listening clears it up, never ducks it
+            crash = Sfx.Make3D(gameObject, 6f, 60f, Bus.Gate);  // the blows and the break: heard from floors away
             Place();
         }
 

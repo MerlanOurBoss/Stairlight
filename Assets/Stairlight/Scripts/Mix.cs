@@ -3,21 +3,23 @@ using UnityEngine.Audio;
 
 namespace Stairlight
 {
-    public enum Bus { Creature, World, Player, Ambience }
+    public enum Bus { Creature, World, Player, Ambience, Gate }
 
     /// <summary>
     /// Routing into Resources/StairlightMix:
     ///   Master ← Creature
-    ///   Master ← Surroundings ← World (lamps, buttons, doors), Player (steps), Ambience
+    ///   Master ← Creature ← Gate (its blows on a gate, with a reverb of their own)
+    ///   Master ← Surroundings ← World (lamps, buttons, doors), Player (steps), Ambience, Echo
     /// The creature has its own path, so listening ducks everything else without touching it.
-    /// Exposed parameters: MasterVolume (settings slider), ListenDuck (Surroundings fader).
+    /// Echo is the concrete stairwell: one reverb that World and Player send to. Ambience stays dry.
+    /// Exposed parameters: MasterVolume (settings slider), ListenDuck (Surroundings fader), EchoLevel.
     /// </summary>
     public static class Mix
     {
         public static AudioMixer Mixer { get; private set; }
 
-        static readonly string[] Paths =
-            { "Master/Creature", "Master/Surroundings/World", "Master/Surroundings/Player", "Master/Surroundings/Ambience" };
+        static readonly string[] Names = // in the order of Bus
+            { "Creature", "World", "Player", "Ambience", "Gate" };
 
         static AudioMixerGroup[] groups;
 
@@ -30,12 +32,8 @@ namespace Stairlight
                 Debug.LogWarning("[Stairlight] Resources/StairlightMix not found: sounds bypass the mixer.");
                 return;
             }
-            groups = new AudioMixerGroup[Paths.Length];
-            for (int i = 0; i < Paths.Length; i++)
-            {
-                var found = Mixer.FindMatchingGroups(Paths[i]);
-                groups[i] = found.Length > 0 ? found[0] : null;
-            }
+            var all = Mixer.FindMatchingGroups("");
+            groups = System.Array.ConvertAll(Names, name => System.Array.Find(all, g => g.name == name));
         }
 
         public static void Route(AudioSource source, Bus bus)
@@ -49,6 +47,12 @@ namespace Stairlight
             if (Mixer == null) return;
             float gain = Mathf.Clamp01(slider01);
             Mixer.SetFloat(exposedParameter, gain <= 0f ? -80f : 20f * Mathf.Log10(gain * gain));
+        }
+
+        /// <summary>The stairwell's echo under every sound in it: 0 dB out on the stairs, less in a lift's cabin or a flat.</summary>
+        public static void SetEcho(float db)
+        {
+            if (Mixer != null) Mixer.SetFloat("EchoLevel", db);
         }
 
         /// <summary>Listening: everything except the creature drops by up to <paramref name="maxDuckDb"/>.</summary>

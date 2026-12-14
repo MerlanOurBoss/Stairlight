@@ -286,9 +286,8 @@ namespace Stairlight
             if (Building.Elevator) Lift = BuildLift(new System.Random(seed * 47 + 29));
 
             // Floors 1–3: only sounds from below. Water drips in the basement, under the open pit.
-            var drips = SoundSpot.Create(transform, transform.TransformPoint(new Vector3((GapMin + Width) * 0.5f, -FloorHeight + 0.1f, (ZA0 + ZA1) * 0.5f)),
+            SoundSpot.Create(transform, transform.TransformPoint(new Vector3((GapMin + Width) * 0.5f, -FloorHeight + 0.1f, (ZA0 + ZA1) * 0.5f)),
                                          "Basement_Drips", 11f, 0.45f, null, Sfx.Drips, 1.2f, 3.5f);
-            drips.gameObject.AddComponent<AudioReverbFilter>().reverbPreset = AudioReverbPreset.StoneCorridor;
         }
 
         /// <summary>

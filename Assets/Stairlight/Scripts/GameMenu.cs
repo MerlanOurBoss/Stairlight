@@ -56,7 +56,6 @@ namespace Stairlight
             director = owner;
             click = MakeSource();
             test = MakeSource();
-            Mix.Route(test, Bus.Creature); // never ducked
         }
 
         AudioSource MakeSource()
@@ -65,7 +64,7 @@ namespace Stairlight
             src.playOnAwake = false;
             src.spatialBlend = 0f;
             src.ignoreListenerPause = true; // heard while paused
-            Mix.Route(src, Bus.World);
+            Mix.Route(src, Bus.Creature); // dry and never ducked: the menu is not in the stairwell
             return src;
         }
 
@@ -348,7 +347,7 @@ namespace Stairlight
         void Click(float volume, float pitch)
         {
             click.pitch = pitch;
-            click.PlayOneShot(Sfx.ButtonClick, volume);
+            click.PlayOneShot(Sfx.ButtonClick, volume * 0.63f); // −4 dB, what the World bus takes off
         }
 
         int NextEnabled(int from, int dir)
